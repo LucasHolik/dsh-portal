@@ -40,6 +40,50 @@ For a phone, the two usual setups are:
 
 A client that can reach a listener is the owner: it can run commands, read files and change settings. The listener is therefore the security boundary. Keep it on loopback behind a private proxy or VPN, restrict it with tailnet ACLs, and do not publish it to the internet.
 
+## Verifying against a real DSH web Host
+
+`test/e2e.test.mjs` is an opt-in end-to-end check. It proves that the GUI index loads through a proxy listener, that a session can be opened over the unary RPC channel, and that the WebSocket mux and its event stream stay connected. It uses Node built-ins only, so it needs no browser, no extra package and no internet access. It does need loopback networking: it binds a listener on `127.0.0.1`, makes HTTP requests to the real Host and opens a raw WebSocket mux to it.
+
+1. Start a disposable Host, not the live desktop profile. The check creates a blank session, so point `DSH_HOME` at a fresh directory and leave the Host running until step 5. This command uses the CLI bundled with the macOS desktop app; on another platform substitute the full path to your `dsh` executable, or put it on `PATH` before the command.
+
+   ```sh
+   DSH_HOME=/tmp/dsh-portal-e2e-home \
+     "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
+     web --host 127.0.0.1 --port 0 --no-open
+   ```
+
+   The command prints a URL of the form `http://127.0.0.1:<port>/?token=<token>`. Use the part before `/?token=` as the clean origin and the value after `token=` as the token. Keep that terminal open: the Host must stay up while the check runs.
+
+2. Point the test at that Host and run the suite:
+
+   ```sh
+   export DSH_PORTAL_E2E_ORIGIN="http://127.0.0.1:<port>"
+   export DSH_PORTAL_E2E_TOKEN="<token>"
+   npm test
+   ```
+
+   In Windows PowerShell, set them with `$env:DSH_PORTAL_E2E_ORIGIN = "http://127.0.0.1:<port>"` and `$env:DSH_PORTAL_E2E_TOKEN = "<token>"` instead.
+
+3. A pass reports `proxies the real DSH web GUI, unary RPC and event mux` with three passing subtests: the GUI index contains the root element and the `__DSH_BOOT__` marker, `session/create` returns a session that `session/list` confirms, and the mux answers its Pings and stays open. The liveness step assumes the Host's default two-second WebSocket heartbeat. A skip is reported for the same test with a reason naming whichever of `DSH_PORTAL_E2E_ORIGIN` and `DSH_PORTAL_E2E_TOKEN` is missing; the rest of the default suite runs and passes as usual.
+
+4. Clear the credentials when finished:
+
+   ```sh
+   unset DSH_PORTAL_E2E_ORIGIN DSH_PORTAL_E2E_TOKEN
+   ```
+
+   In Windows PowerShell, use `Remove-Item Env:DSH_PORTAL_E2E_ORIGIN, Env:DSH_PORTAL_E2E_TOKEN` instead.
+
+5. Stop the disposable Host and remove its profile directory. A Host left running on loopback is still an owner-level listener, so do not leave it up. Press Ctrl-C in the terminal from step 1, then delete the directory that step 1 created:
+
+   ```sh
+   rm -rf /tmp/dsh-portal-e2e-home
+   ```
+
+   On Windows, delete the same directory from File Explorer or with `Remove-Item -Recurse -Force <path>`.
+
+The token is a credential. Do not paste it into an issue, log, chat or commit, and do not commit the tokenised URL. The test never prints or asserts the token or a cookie value. The listener remains the security boundary: a client that can reach it is the owner, so keep it on loopback or a private network. The proxy still rewrites `Host` and `Origin` to the loopback origin and injects the owner cookie; the check does not weaken any Host trust check.
+
 ## Development
 
 Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once, then `user-scripts/test.sh`, `user-scripts/build.sh` and `user-scripts/run.sh`. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans and decisions.

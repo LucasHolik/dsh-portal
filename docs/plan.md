@@ -63,7 +63,8 @@ Status values: `todo`, `in progress`, `done`.
 - **Complexity**: standard
 - **Goal**: prove the proxy against the real GUI, and document how a user does the same.
 - **Changes**: `test/e2e.test.mjs` (skips with a clear reason when no DSH Host is available), a README section with the verification steps.
-- **Tests**: with a real Host, the GUI loads through a loopback listener, a session can be opened, and an event stream and the RPC channel stay connected; without one, the test skips and says why.
+- **Tests**: with a real Host, the GUI index loads through a loopback listener, a session is created over the unary RPC channel and confirmed by `session/list`, and the WebSocket mux opens the `$events` stream, receives its `ready` item and survives a seven-second Ping liveness window; without one, the test skips and names the missing environment variables.
 - **Acceptance criteria**: the verified steps and their outcome are recorded in `docs/completed_plan.md`; the skip path is exercised in the default suite.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: done
+- **Follow-ups**: the skip reason names only whichever variable is missing, so the README says "whichever is missing". The README commands use POSIX shell syntax with a note for Windows PowerShell. The liveness window assumes the Host's default two-second heartbeat. The check runs `session/create`, which writes a blank session, so the README requires a disposable `DSH_HOME`. No packaging shape is chosen: D-005 remains open.
