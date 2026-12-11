@@ -12,14 +12,14 @@ Status values: `todo`, `in progress`, `done`.
 - **Tests**: accepts a loopback listener without TLS; accepts a listener with a complete TLS pair; rejects a wildcard address, a missing address or port, a port outside 1 to 65535, a TLS pair with only one file, and two listeners sharing an address and port.
 - **Acceptance criteria**: an invalid configuration fails with a message naming the offending field; a valid one starts every listener and disposes them on unload; no listener is started when the configuration is empty.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: done
 
 ## Part 2: Cookie bootstrap
 
 - **Complexity**: standard
 - **Goal**: obtain the owner cookie once from the Host's tokenised login URL and keep it fresh without clients ever seeing a token.
 - **Changes**: `src/cookie.js`; tests against a stub origin that mimics the token exchange and `Set-Cookie`.
-- **Tests**: the tokenised URL is requested exactly once while the cookie is valid; a `401` triggers one refresh and one retry; a second `401` is returned to the client rather than retried forever; a failed exchange reports a clear error and leaves the listener serving but refusing requests.
+- **Tests**: the tokenised URL is requested exactly once while the cookie is valid; a `401` triggers one refresh and one retry; a second `401` is returned to the client rather than retried forever; a failed exchange reports a clear error. The listener-level refusal is exercised end-to-end in Part 3, where the proxy handler exists.
 - **Acceptance criteria**: forwarded requests carry the owner cookie and never carry the client's own cookie; refresh is single-flight under concurrent requests.
 - **Existing tests affected**: none
 - **Status**: todo

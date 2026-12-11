@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: repository scaffold.** There is no runtime code yet. The plugin is planned in Phase 1; see [docs/plan.md](docs/plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 1 in progress.** The plugin skeleton now validates listener configuration and binds the configured listeners, but the proxy itself is still landing. See [docs/plan.md](docs/plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it will do
 

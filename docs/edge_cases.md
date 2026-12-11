@@ -34,7 +34,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, matching the Host web server's own rule.
 
-**Status**: not handled (Phase 1, Part 1).
+**Status**: handled by `rejects the wildcard address in every equivalent form` and `rejects bracketed addresses, including the bracketed wildcard` in `test/config.test.mjs` (Phase 1, Part 1).
 
 ### E-005. IPv6 literal formatting
 
@@ -43,6 +43,22 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the URL form carries brackets and the rewritten `Host` header is well formed.
 
 **Status**: not handled.
+
+### E-015. The same IPv6 literal is configured with and without a zone suffix
+
+**Situation**: two listeners name the same address on one port, for example `::1` and `::1%lo0`, or `127.0.0.1` and `::ffff:127.0.0.1%lo0`.
+
+**Expected behaviour**: duplicate detection ignores the zone and normalises the mapped form, so the configuration is rejected instead of leaving a listener unbound with `EADDRINUSE`. The trade-off is that two link-local listeners naming the same address on genuinely different interfaces are also rejected, which fails in the safe direction.
+
+**Status**: handled by `rejects an IPv6 listener whose zone differs on the same port` and `rejects a zoned v4-mapped IPv6 listener that duplicates IPv4 on the same port` in `test/config.test.mjs`.
+
+### E-016. A NUL byte appears in an IPv6 zone
+
+**Situation**: the configured zone contains a NUL byte.
+
+**Expected behaviour**: configuration is rejected with an error naming the field.
+
+**Status**: not handled (B-001).
 
 ## Authentication
 

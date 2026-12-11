@@ -2,18 +2,6 @@
 
 ## Open
 
-### D-001. TypeScript with a build step, or plain ESM JavaScript?
-
-**Question**: should the plugin be written in TypeScript and compiled, or shipped as plain ESM JavaScript with no build step?
-
-**Context**: the plugin uses only Node built-ins and the `ctx` object it receives, so it needs few or no type imports from DSH packages. A build step adds `typescript` as a development dependency and a `dist/` artefact; plain JavaScript removes both but loses compile-time checking of the configuration shape.
-
-**Options**:
-- TypeScript with `tsc`: type safety, familiar to DSH package authors, costs one development dependency and a build gate.
-- Plain ESM JavaScript with JSDoc types: no build, still checked if a type checker is added later, weaker guarantees at authoring time.
-
-**Status**: open, needs the user.
-
 ### D-002. Which linter?
 
 **Question**: which linter enforces the verification gate in `AGENTS.md` section 3?
@@ -32,17 +20,6 @@
 **Options**: Biome (shares one dependency and one configuration with D-002), Prettier (widely known, Markdown support is strong), none.
 
 **Status**: open. Related to D-002.
-
-### D-004. What should the default listener configuration be?
-
-**Question**: when a user installs the plugin and configures nothing, what should it do?
-
-**Options**:
-- Start nothing and require one listener: safest, but a user who installs and sees nothing may think it is broken.
-- Start a loopback listener on a fixed port such as 3088: immediately useful with `tailscale serve`, small surface, but it occupies a port by default.
-- Start nothing but print the example configuration.
-
-**Status**: open, needs the user. The README currently shows loopback plus an explicit tailnet listener.
 
 ### D-005. Drop-in row first, or bundle packaging first?
 
@@ -80,6 +57,37 @@
 **Status**: open, needs the user. The project was discussed as MIT.
 
 ## Closed
+
+### D-001. Plain ESM JavaScript with no build step
+
+**Question**: should the plugin be written in TypeScript and compiled, or shipped as plain ESM JavaScript with no build step?
+
+**Context**: the plugin uses only Node built-ins and the `ctx` object it receives, so it needs few or no type imports from DSH packages. A build step adds `typescript` as a development dependency and a `dist/` artefact; plain JavaScript removes both but loses compile-time checking of the configuration shape.
+
+**Options**:
+- TypeScript with `tsc`: type safety, familiar to DSH package authors, costs one development dependency and a build gate.
+- Plain ESM JavaScript with JSDoc types: no build, still checked if a type checker is added later, weaker guarantees at authoring time.
+
+**Choice**: plain ESM JavaScript with JSDoc types and no build step.
+
+**Reason**: the Phase 1 plan names `src/*.js` entry files and the user instructed that plan to be implemented; the plugin needs no type imports from DSH packages, and removing the build keeps the plugin a single loadable file with no development dependency.
+
+**Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
+
+### D-004. An empty configuration starts nothing
+
+**Question**: when a user installs the plugin and configures nothing, what should it do?
+
+**Options**:
+- Start nothing and require one listener: safest, but a user who installs and sees nothing may think it is broken.
+- Start a loopback listener on a fixed port such as 3088: immediately useful with `tailscale serve`, small surface, but it occupies a port by default.
+- Start nothing but print the example configuration.
+
+**Choice**: start nothing and require at least one configured listener. The README carries the example configuration.
+
+**Reason**: the Phase 1 plan's Part 1 acceptance criterion requires no listener when the configuration is empty; failing closed avoids an unexpected port and matches the security model, where the listener is the boundary.
+
+**Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
 
 ### D-009. Who may merge pull requests?
 
