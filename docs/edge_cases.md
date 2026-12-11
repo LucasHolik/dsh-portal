@@ -94,7 +94,15 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the origin's refusal is passed back and no socket is left open.
 
-**Status**: not handled (Phase 1, Part 4).
+**Status**: handled by `passes a refused handshake back to the client and closes the socket` and `does not leave a client reset after a refused handshake unhandled` in `test/upgrade.test.mjs`. The refusal body is buffered so it can be written with a correct `content-length`; a client FIN during that short buffered read is not observed, and the socket is released when the origin ends or the listener is disposed.
+
+### E-021. An upgrade client aborts while the handshake is still being prepared
+
+**Situation**: a client half-closes, resets or disconnects while the cookie session is resolving or while the origin is being dialled.
+
+**Expected behaviour**: no origin handshake is completed after the abort and no socket is left open.
+
+**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4).
 
 ### E-010. Server-sent events are buffered by the proxy
 

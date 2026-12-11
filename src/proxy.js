@@ -321,12 +321,15 @@ export function createProxyHandler({ origin, session }) {
  * values the client supplied, which are replaced with the loopback authority.
  * The cookie is replaced later by the session, never used from this copy.
  *
+ * Shared with the upgrade relay so both paths rewrite `Host` and `Origin` the
+ * same way.
+ *
  * @param {import('node:http').IncomingHttpHeaders} incoming
  * @param {string} authority
  * @param {string} origin
  * @returns {HeaderRecord}
  */
-function rewriteRequestHeaders(incoming, authority, origin) {
+export function rewriteRequestHeaders(incoming, authority, origin) {
   const headers = dropHopByHopHeaders(incoming)
   headers.host = authority
   if (incoming.origin !== undefined) headers.origin = origin

@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 1 in progress.** HTTP listeners now proxy the running GUI, with the owner cookie injected automatically and streamed responses. WebSocket upgrades, the full TLS checks and the end-to-end verification are still landing. See [docs/plan.md](docs/plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 1 in progress.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, and WebSocket upgrades pass through so the RPC channel connects. The full TLS checks and the end-to-end verification are still landing. See [docs/plan.md](docs/plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it will do
 

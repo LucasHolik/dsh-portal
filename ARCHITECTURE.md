@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 3 landed: the plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, and proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`. WebSocket upgrades (Part 4), the dedicated TLS test suite (Part 5) and the end-to-end check against a real Host (Part 6) remain; until Part 4 the GUI's RPC channel will not connect through the proxy.
+Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 4 landed: the plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, and relays WebSocket upgrades byte for byte with the same header rewriting. The GUI's RPC channel can now connect through the proxy. The dedicated TLS test suite (Part 5) and the end-to-end check against a real Host (Part 6) remain; HTTPS listener creation already exists from Part 1.
 
 ## Repository layout
 
@@ -34,7 +34,7 @@ Both are documented in the installed DSH package (`docs/subsystems/web-server.md
 | `src/config.js` | Listener validation: concrete address, port range, wildcard rejection, TLS pair, duplicates |
 | `src/cookie.js` | Token exchange, cookie cache, single-flight refresh, one retry on `401`, cookie replacement |
 | `src/proxy.js` | Fixed-target dialling, header rewriting, streaming request and response, hop-by-hop removal, error mapping |
-| `src/upgrade.js` (planned) | WebSocket upgrade relay |
+| `src/upgrade.js` | WebSocket upgrade relay: handshake rewriting, owner cookie, fixed-target dial, raw byte piping, exactly-once teardown |
 
 ## Data flow
 
@@ -43,9 +43,10 @@ Both are documented in the installed DSH package (`docs/subsystems/web-server.md
 3. It drops hop-by-hop headers, rewrites `Host` and, when present, `Origin` to the loopback authority, and injects the owner cookie through the session (the client's own cookie is replaced).
 4. The request is piped to `127.0.0.1:<app port>` and the response status, headers and body are streamed back without buffering, re-encoding or compression.
 5. On `401`, a replayable request is retried once after a single-flight cookie refresh; a request with a body is passed through and the cookie is refreshed for the next attempt.
+6. A WebSocket upgrade arrives on the listener's own `'upgrade'` event. The relay applies the same fixed target, `Host`/`Origin` rewriting and owner-cookie injection through `session.authorize`, restores the handshake headers, dials the origin and passes the `101` status, subprotocol and any `head` bytes through. From then on it pipes raw bytes in both directions without frame parsing and destroys both sockets exactly once when either ends or errors. Listener disposal closes upgraded sockets before the servers, because the HTTP server no longer tracks them.
 
 The proxy is one hop inside the machine and never reaches the internet. TLS, when configured, terminates at the listener, so the loopback leg stays plain HTTP.
 
 ## Tests
 
-`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins. `test/fixtures/` holds a self-signed certificate and key used only by tests.
+`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin. `test/fixtures/` holds a self-signed certificate and key used only by tests.

@@ -40,4 +40,26 @@
 
 ## Fixed
 
-None yet.
+### B-004. A client reset after a refused or failed upgrade could terminate the Host
+
+**Description**: after the listener's `upgrade` event, Node removes its own socket `error` listener. The relay removed its pre-handshake guards before answering a non-101 refusal or a dial-failure `502`, leaving no `error` listener, so a client `ECONNRESET` on those paths became an unhandled `'error'` event and exited the process.
+
+**Steps to reproduce**: point the relay at a stub origin that answers `404`, send an upgrade, and reset the client socket as soon as the refusal arrives.
+
+**Severity**: high (fixed before the part was committed)
+
+**Location**: `src/upgrade.js`, upgrade handler and pre-handshake guards
+
+**Status**: fixed. One `error` absorber stays attached from the `upgrade` event until the socket closes. Regression tests: `does not leave a client reset after a refused handshake unhandled` and `does not leave a client reset after a dial failure unhandled` in `test/upgrade.test.mjs`.
+
+### B-005. A client FIN during cookie resolution leaked the origin socket
+
+**Description**: the pre-handshake abort guard watched only `destroyed`, so a client `end` while `session.authorize()` was pending left the socket half-open. The relay then dialled the origin and completed the `101`, but the client's `end` had already fired, so `relaySockets` never observed the abort and the origin socket stayed open.
+
+**Steps to reproduce**: send an upgrade, half-close the client while the cookie session is resolving, then let the stub origin accept the handshake and inspect its socket.
+
+**Severity**: high (fixed before the part was committed; socket leak)
+
+**Location**: `src/upgrade.js`, pre-handshake abort handling
+
+**Status**: fixed. A `clientAborted` flag fed by `end`, `close` and `error` prevents the dial and concludes the handshake, and a half-closed client socket is ended. Regression tests: `never dials the origin when the client half-closes while the session is pending` and `releases the origin socket when the client aborts during the dial` in `test/upgrade.test.mjs`.

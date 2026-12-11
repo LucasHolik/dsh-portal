@@ -4,6 +4,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import { resolveConfig } from './config.js'
 import { createCookieSession } from './cookie.js'
 import { createProxyHandler } from './proxy.js'
+import { createUpgradeHandler } from './upgrade.js'
 
 export const inject = ['webServer', 'connection']
 
@@ -28,6 +29,10 @@ export const inject = ['webServer', 'connection']
  */
 
 /**
+ * @typedef {(request: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => void} UpgradeHandler
+ */
+
+/**
  * Cordis Host plugin entry point.
  *
  * The configuration is validated synchronously, before any effect is
@@ -47,10 +52,14 @@ export function apply(ctx, config) {
     authenticatedUrl: (url) => ctx.connection.authenticatedUrl(url),
   })
   const proxyHandler = createProxyHandler({ origin, session })
+  const upgrade = createUpgradeHandler({ origin, session })
 
   ctx.effect(() => {
-    const servers = startListeners(listeners, ctx, proxyHandler)
+    const servers = startListeners(listeners, ctx, proxyHandler, upgrade.handler)
     return () => {
+      // Upgraded sockets are no longer tracked by the HTTP server, so the
+      // relay must release them before the listeners close.
+      upgrade.close()
       for (const server of servers) closeServer(server)
     }
   }, 'dsh-portal.listeners')
@@ -63,14 +72,15 @@ export function apply(ctx, config) {
  * @param {ListenerConfig[]} listeners
  * @param {PortalContext} ctx
  * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @param {UpgradeHandler} upgradeHandler
  * @returns {import('node:http').Server[]}
  */
-function startListeners(listeners, ctx, handler) {
+function startListeners(listeners, ctx, handler, upgradeHandler) {
   /** @type {import('node:http').Server[]} */
   const servers = []
   try {
     for (const listener of listeners) {
-      servers.push(startListener(listener, ctx, handler))
+      servers.push(startListener(listener, ctx, handler, upgradeHandler))
     }
     return servers
   } catch (error) {
@@ -83,12 +93,17 @@ function startListeners(listeners, ctx, handler) {
  * @param {ListenerConfig} listener
  * @param {PortalContext} ctx
  * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @param {UpgradeHandler} upgradeHandler
  * @returns {import('node:http').Server}
  */
-function startListener(listener, ctx, handler) {
+function startListener(listener, ctx, handler, upgradeHandler) {
   const server = listener.tls
     ? createHttpsServer(readTlsPair(listener.tls), handler)
     : createHttpServer(handler)
+
+  // Upgrades are registered on the listener's own server, not on the Host's
+  // web server, because the Host's server owns a different address.
+  server.on('upgrade', upgradeHandler)
 
   // An asynchronous listen failure is a per-listener problem: report it and
   // leave the Host running. Retry is Phase 3 (E-001).

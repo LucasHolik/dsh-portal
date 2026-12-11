@@ -44,7 +44,8 @@ Status values: `todo`, `in progress`, `done`.
 - **Tests**: an upgrade completes with the expected subprotocol and status `101`; frames travel both ways; a client close, an origin close and a socket error each tear down both sides exactly once; a failed origin handshake is reported to the client.
 - **Acceptance criteria**: the relay does no frame parsing; both sockets end when either ends; no listener leak after teardown.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: done
+- **Follow-ups**: a client FIN that arrives while a non-101 refusal body is still streaming is not observed, because the refusal body is buffered by design; the client socket stays half-open until the trusted local origin ends or the listener is disposed (bounded, and `close()` releases it). `relaySockets` leaves its inert `once('error')` handlers on the destroyed sockets after teardown; harmless because the `tornDown` guard makes re-entry inert and no reference survives.
 
 ## Part 5: Native TLS listeners
 
