@@ -14,6 +14,18 @@
 
 **Status**: open (found in the Part 1 review; no runtime impact unless the configuration contains a literal NUL)
 
+### B-002. The cookie exchange timeout stops at response headers
+
+**Description**: `timeoutMs` covers the exchange request until response headers arrive. A response body that never ends keeps its socket open indefinitely, and discarding the body of a `401` is likewise untimed.
+
+**Steps to reproduce**: point the stub origin at a handler that sends `302` with `Set-Cookie` and then never ends the body, and call `getCookieHeader()`.
+
+**Severity**: low (the origin is the local Host and normally ends a tiny redirect body)
+
+**Location**: `src/cookie.js`, exchange and `401` drain
+
+**Status**: open (found in the Part 2 review; harden in Phase 3)
+
 ## Fixed
 
 None yet.

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Part 1 landed: the plugin entry point validates configuration, starts one HTTP or HTTPS listener per configured entry, and disposes every listener on unload. The proxy is not wired yet, so each listener answers `503 dsh-portal: proxy not wired yet`; cookie bootstrap and the proxy itself land in Parts 2 and 3.
+Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 and 2 landed. The plugin entry point validates configuration, starts one HTTP or HTTPS listener per configured entry, and disposes every listener on unload. `src/cookie.js` exchanges the Host's tokenised login URL for the owner cookie, caches it, refreshes it single-flight and replaces any client cookie. The proxy is not wired yet, so each listener still answers `503 dsh-portal: proxy not wired yet`; Part 3 connects the two.
 
 ## Repository layout
 
@@ -32,9 +32,9 @@ Both are documented in the installed DSH package (`docs/subsystems/web-server.md
 |---|---|
 | `src/index.js` | Plugin entry: configuration, listener lifecycle, HTTP/HTTPS server creation; interim 503 handler until Part 3 |
 | `src/config.js` | Listener validation: concrete address, port range, wildcard rejection, TLS pair, duplicates |
-| `src/proxy.js` (planned) | Header rewriting, request and response piping, one cookie refresh and retry on `401` |
+| `src/cookie.js` | Token exchange, cookie cache, single-flight refresh, one retry on `401`, cookie replacement |
+| `src/proxy.js` (planned) | Header rewriting, request and response piping |
 | `src/upgrade.js` (planned) | WebSocket upgrade relay |
-| `src/cookie.js` (planned) | Token exchange, cookie cache, single-flight refresh |
 
 ## Data flow
 
@@ -50,4 +50,4 @@ The proxy is one hop inside the machine and never reaches the internet. TLS, whe
 
 ## Tests
 
-`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown. `test/fixtures/` holds a self-signed certificate and key used only by tests.
+`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin. `test/fixtures/` holds a self-signed certificate and key used only by tests.

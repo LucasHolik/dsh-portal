@@ -32,14 +32,6 @@
 
 **Status**: open, needs the user. The rough plan places packaging in Phase 2.
 
-### D-006. Runtime dependency policy
-
-**Question**: may the plugin take runtime dependencies?
-
-**Options**: none (standard library only, easiest to audit and to run inside a Host of unknown shape); allow on a case-by-case basis with a record here; allow liberally.
-
-**Status**: open. Current intent, recorded in `AGENTS.md` section 10, is no runtime dependencies.
-
 ### D-007. DSH compatibility policy
 
 **Question**: how should the plugin track DSH releases, given that `ctx.connection.authenticatedUrl()` is documented as the Web app's own helper rather than a third-party contract?
@@ -86,6 +78,18 @@
 **Choice**: start nothing and require at least one configured listener. The README carries the example configuration.
 
 **Reason**: the Phase 1 plan's Part 1 acceptance criterion requires no listener when the configuration is empty; failing closed avoids an unexpected port and matches the security model, where the listener is the boundary.
+
+**Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
+
+### D-006. No runtime dependencies
+
+**Question**: may the plugin take runtime dependencies?
+
+**Options**: none (standard library only, easiest to audit and to run inside a Host of unknown shape); allow on a case-by-case basis with a record here; allow liberally.
+
+**Choice**: no runtime dependencies. Phase 1 uses only Node built-ins and `package.json` is unchanged.
+
+**Reason**: the plugin loads inside a Host of unknown shape and must stay a single loadable file; every feature in the plan can be built on `node:http`, `node:https`, `node:net` and `node:fs`.
 
 **Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
 

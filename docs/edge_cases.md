@@ -68,15 +68,15 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: one refresh, one retry, and a clear failure if the retry also fails.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `execute refreshes once on 401 and retries with the new cookie` and `a second 401 is returned after exactly two sends and one refresh` in `test/cookie.test.mjs`; the proxy still has to use the seam (Part 3).
 
 ### E-007. Several requests arrive at once with a stale cookie
 
 **Situation**: concurrent requests each observe a `401`.
 
-**Expected behaviour**: a single refresh, with the others waiting for it rather than each starting a login.
+**Expected behaviour**: a single refresh, with the others waiting for it rather than each starting a login. Overlapping refreshes share one exchange; a `401` that arrives after another request's refresh has completed starts a new exchange, which is harmless but not deduplicated.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `concurrent first calls share exactly one exchange`, `refresh exchanges again and concurrent refreshes share one exchange` and `refresh joins a bootstrap that is already in flight` in `test/cookie.test.mjs`.
 
 ### E-008. The client sends its own `Cookie` header
 
@@ -84,7 +84,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the client's cookie is replaced, never merged, so only the proxy's cookie reaches the origin.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `authorize replaces every cookie header variant and preserves the rest` in `test/cookie.test.mjs`; Part 3 applies it to forwarded requests.
 
 ## Proxying
 
@@ -119,6 +119,14 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
 
 **Status**: not handled.
+
+### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
+
+**Situation**: the Host web server runs with its own TLS certificate (for example a self-signed one), so `ctx.webServer.getOrigin()` returns an `https:` origin.
+
+**Expected behaviour**: the plugin should reach the origin or report a clear incompatibility. Today the cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`.
+
+**Status**: not handled. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3.
 
 ## Operations
 

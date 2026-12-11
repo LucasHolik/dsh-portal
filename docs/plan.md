@@ -22,7 +22,8 @@ Status values: `todo`, `in progress`, `done`.
 - **Tests**: the tokenised URL is requested exactly once while the cookie is valid; a `401` triggers one refresh and one retry; a second `401` is returned to the client rather than retried forever; a failed exchange reports a clear error. The listener-level refusal is exercised end-to-end in Part 3, where the proxy handler exists.
 - **Acceptance criteria**: forwarded requests carry the owner cookie and never carry the client's own cookie; refresh is single-flight under concurrent requests.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: done
+- **Follow-up**: add tests for the invalid-origin, unsupported-scheme and throwing-`authenticatedUrl` exchange branches (the reviewer checked them by hand); the exchange timeout covers headers only (B-002).
 
 ## Part 3: HTTP proxy and header rewriting
 
@@ -31,7 +32,7 @@ Status values: `todo`, `in progress`, `done`.
 - **Changes**: `src/proxy.js`; tests against a stub origin that echoes headers and streams.
 - **Tests**: `Host` and `Origin` are rewritten to the loopback origin; hop-by-hop headers are dropped; request and response bodies stream without buffering; a `text/event-stream` response reaches the client incrementally; a large upload and a multipart response survive intact.
 - **Acceptance criteria**: no request header from the client can change the origin the proxy dials; chunked and content-length responses both pass; responses keep their status, content type and encoding.
-- **Existing tests affected**: none
+- **Existing tests affected**: `test/index.test.mjs` two lifecycle tests assert the interim 503 body; their setup gains fake Host services and the assertions become proxied-response assertions. Approved by the user on 2026-12-11.
 - **Status**: todo
 
 ## Part 4: WebSocket upgrade relay
