@@ -1,0 +1,123 @@
+# Edge cases
+
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Everything is `not handled` until Phase 1 lands.
+
+## Listener
+
+### E-001. The configured port is already in use
+
+**Situation**: another process holds the port when the Host starts.
+
+**Expected behaviour**: the listener reports a clear error naming the address and port, and either retries with back-off or leaves the Host running without that listener.
+
+**Status**: not handled (planned for Phase 3).
+
+### E-002. The address does not exist yet, for example a tailnet address before Tailscale is up
+
+**Situation**: the Host starts before the network interface exists.
+
+**Expected behaviour**: the listener retries instead of failing the Host boot.
+
+**Status**: needs decision (D-004 covers defaults; retry policy is Phase 3).
+
+### E-003. The Host restarts and picks a different loopback port
+
+**Situation**: the origin the proxy captured at activation no longer exists.
+
+**Expected behaviour**: the proxy discovers the new origin or refuses requests with a clear status instead of hanging.
+
+**Status**: not handled.
+
+### E-004. A wildcard address is configured
+
+**Situation**: `address` is `0.0.0.0`, `::` or an equivalent mapped form.
+
+**Expected behaviour**: configuration is rejected, matching the Host web server's own rule.
+
+**Status**: not handled (Phase 1, Part 1).
+
+### E-005. IPv6 literal formatting
+
+**Situation**: a listener or origin is an IPv6 address.
+
+**Expected behaviour**: the URL form carries brackets and the rewritten `Host` header is well formed.
+
+**Status**: not handled.
+
+## Authentication
+
+### E-006. The owner cookie expires while a client is connected
+
+**Situation**: a request arrives with a stale injected cookie.
+
+**Expected behaviour**: one refresh, one retry, and a clear failure if the retry also fails.
+
+**Status**: not handled (Phase 1, Part 2).
+
+### E-007. Several requests arrive at once with a stale cookie
+
+**Situation**: concurrent requests each observe a `401`.
+
+**Expected behaviour**: a single refresh, with the others waiting for it rather than each starting a login.
+
+**Status**: not handled (Phase 1, Part 2).
+
+### E-008. The client sends its own `Cookie` header
+
+**Situation**: a browser or an attacker replays a cookie for the same origin.
+
+**Expected behaviour**: the client's cookie is replaced, never merged, so only the proxy's cookie reaches the origin.
+
+**Status**: not handled (Phase 1, Part 2).
+
+## Proxying
+
+### E-009. The client requests an upgrade on an unexpected path
+
+**Situation**: a WebSocket upgrade arrives for a path the origin does not serve.
+
+**Expected behaviour**: the origin's refusal is passed back and no socket is left open.
+
+**Status**: not handled (Phase 1, Part 4).
+
+### E-010. Server-sent events are buffered by the proxy
+
+**Situation**: the GUI's event stream arrives as `text/event-stream`.
+
+**Expected behaviour**: chunks reach the client as they are produced, with no compression added at the proxy.
+
+**Status**: not handled (Phase 1, Part 3).
+
+### E-011. Large uploads and multipart responses
+
+**Situation**: a file upload or a result with byte attachments passes through.
+
+**Expected behaviour**: bodies stream in both directions without a size cap or an in-memory copy of the whole body.
+
+**Status**: not handled (Phase 1, Part 3).
+
+### E-012. The proxy is configured to point at itself
+
+**Situation**: a listener address and port resolve to the proxy's own dial target.
+
+**Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
+
+**Status**: not handled.
+
+## Operations
+
+### E-013. TLS material is missing or mismatched
+
+**Situation**: `certFile` and `keyFile` do not belong together, are empty or are unreadable.
+
+**Expected behaviour**: that listener refuses to start and the error names the file; no fallback to plain HTTP.
+
+**Status**: not handled (Phase 1, Part 5).
+
+### E-014. Tailscale is running but `serve` is not configured
+
+**Situation**: the plugin listens on loopback, and nothing forwards to it.
+
+**Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
+
+**Status**: not handled (Phase 3).
