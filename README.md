@@ -2,20 +2,20 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 1 in progress.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, and TLS listeners validate their certificate pair once at activation. The end-to-end verification against a real Host is still landing. See [docs/plan.md](docs/plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 1 (proxy core) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. Packaging is Phase 2. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
-## What it will do
+## What it does
 
-- Serve the running DSH Web GUI on the listeners you choose: loopback for use with `tailscale serve`, a tailnet address, or a LAN address.
-- Optionally terminate TLS itself from a certificate and key file, so the URL can be `https://` and the browser treats it as a normal secure origin.
-- Authenticate on your behalf: it exchanges the process launch token for the owner cookie once and injects that cookie on forwarded requests, so a bookmarked URL keeps working with no token in the address bar.
-- Pass everything through unchanged, including the RPC channel, event streams, file attachments and WebSocket upgrades, because it proxies the live server rather than reimplementing it.
+- Serves the running DSH Web GUI on the listeners you choose: loopback for use with `tailscale serve`, a tailnet address, or a LAN address.
+- Optionally terminates TLS itself from a certificate and key file, so the URL can be `https://` and the browser treats it as a normal secure origin. The pair is read once at activation, so a rotation needs a Host reload.
+- Authenticates on your behalf: it exchanges the process launch token for the owner cookie once and injects that cookie on forwarded requests, so a bookmarked URL keeps working with no token in the address bar.
+- Passes everything through unchanged, including the RPC channel, event streams, file attachments and WebSocket upgrades, because it proxies the live server rather than reimplementing it.
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
 ## Intended usage
 
-A listener is an address, a port and an optional certificate pair:
+A listener is an address, a port and an optional certificate pair. Until packaging lands in Phase 2, the plugin is loaded from a loader row that points at `src/index.js`:
 
 ```yaml
 - id: portal
@@ -35,6 +35,14 @@ For a phone, the two usual setups are:
 
 - A loopback listener plus `tailscale serve --bg 3088`, which gives `https://<machine>.<tailnet>.ts.net` with a certificate Tailscale issues and renews.
 - A listener on the tailnet address, which gives `http://<tailnet-ip>:3088`. The traffic is encrypted by Tailscale, but the browser sees an insecure origin, so clipboard, notifications and PWA install are unavailable.
+
+## Current limitations
+
+- Packaging is Phase 2 and D-005 is still open, so there is no plugin manager card, bundle patch or install command yet.
+- A listener that cannot bind logs a warning and leaves the Host running; it does not retry with back-off. A tailnet address that is not up yet therefore needs a Host restart (Phase 3, E-001 and E-002).
+- There is no status surface and no source-address allowlist yet (Phase 3).
+- A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
+- Lint, format and type check are still documented placeholders (D-001 to D-003); only the test gate runs today.
 
 ## Security
 
@@ -86,4 +94,4 @@ The token is a credential. Do not paste it into an issue, log, chat or commit, a
 
 ## Development
 
-Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once, then `user-scripts/test.sh`, `user-scripts/build.sh` and `user-scripts/run.sh`. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans and decisions.
+Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once, then `user-scripts/test.sh` (or `npm test`). There is no build step (D-001) and no packaged dev entry point yet, so `user-scripts/build.sh` and `user-scripts/run.sh` are placeholders until Phase 2. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans, decisions and the completed phase record.

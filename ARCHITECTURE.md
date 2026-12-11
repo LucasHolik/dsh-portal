@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 5 landed: the plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, and relays WebSocket upgrades byte for byte with the same header rewriting. TLS listeners validate and read their certificate and key once at activation, name the offending file on failure and never fall back to HTTP. The GUI's RPC channel can connect through the proxy. The end-to-end check against a real Host (Part 6) remains.
+Phase 1 (proxy core) is complete on `phase-1-proxy-core`, which awaits merge to `main`. The plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, relays WebSocket upgrades byte for byte with the same header rewriting, and validates and reads TLS material once at activation with per-file diagnostics. The GUI's RPC channel and event mux work through the proxy. Phase 2 (packaging) is next and D-005 remains open.
 
 ## Repository layout
 
@@ -12,14 +12,14 @@ Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 5 landed
 | `AGENTS.md` | How agents work in this repository |
 | `CLAUDE.md` | One line, `@AGENTS.md`, so Claude-based tools load the same instructions |
 | `ARCHITECTURE.md` | This file: map of the code as it is today |
-| `src/` | Plugin source: entry point, configuration, and the proxy modules as they land |
+| `src/` | Plugin source: entry point, configuration, cookie session, HTTP proxy and upgrade relay |
 | `test/` | `node:test` suites, plus `test/fixtures/` for test-only TLS material |
 | `docs/` | Plans, decisions, bugs, edge cases and the documentation templates |
 | `user-scripts/` | Cross-platform helper scripts for install, build, test and run |
 
 ## Host contract
 
-The plugin runs as a DeepSeek Harness Cordis Host plugin, exporting `apply(ctx, config)` and declaring `inject = ['webServer', 'connection']`. It will use two services that the Web bundle already provides:
+The plugin runs as a DeepSeek Harness Cordis Host plugin, exporting `apply(ctx, config)` and declaring `inject = ['webServer', 'connection']`. It uses two services that the Web bundle already provides:
 
 - `ctx.webServer.getOrigin()` returns the live loopback origin, so the plugin follows whichever port the Host chose instead of needing one pinned in configuration.
 - `ctx.connection.authenticatedUrl(url)` returns a tokenised login URL for that origin. The plugin exchanges it once for the owner cookie and injects that cookie on forwarded requests, so clients never hold a token.
@@ -49,4 +49,4 @@ The proxy is one hop inside the machine and never reaches the internet. TLS, whe
 
 ## Tests
 
-`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin; `test/tls.test.mjs` covers the real handshake and proxied request, simultaneous HTTP and HTTPS listeners, refusal of plain HTTP on a TLS port, missing, empty, unreadable, malformed and mismatched material, transactional teardown, and the read-once guarantee after rotation and removal. `test/fixtures/` holds two self-signed certificate and key pairs used only by tests.
+`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin; `test/tls.test.mjs` covers the real handshake and proxied request, simultaneous HTTP and HTTPS listeners, refusal of plain HTTP on a TLS port, missing, empty, unreadable, malformed and mismatched material, transactional teardown, and the read-once guarantee after rotation and removal. `test/e2e.test.mjs` is an opt-in check against a real running DSH web Host, enabled by `DSH_PORTAL_E2E_ORIGIN` and `DSH_PORTAL_E2E_TOKEN`; it skips with a clear reason by default and otherwise checks the GUI index, a session created and listed over RPC, and a live `$events` mux connection. `test/fixtures/` holds two self-signed certificate and key pairs used only by tests.
