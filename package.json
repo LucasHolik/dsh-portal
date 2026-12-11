@@ -1,0 +1,18 @@
+{
+  "name": "dsh-portal",
+  "version": "0.0.0",
+  "description": "Open your running DeepSeek Harness Web GUI from your phone or another machine: a tokenless loopback proxy plugin with optional native TLS.",
+  "type": "module",
+  "private": false,
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "lint": "node -e \"console.log('lint not configured yet: see docs/decisions.md D-002')\"",
+    "format": "node -e \"console.log('formatter not configured yet: see docs/decisions.md D-003')\"",
+    "typecheck": "node -e \"console.log('type check not configured yet: see docs/decisions.md D-001')\"",
+    "build": "node -e \"console.log('no build step yet: Phase 1 adds the plugin source')\"",
+    "dev": "node -e \"console.log('no dev entry point yet: Phase 1 adds the plugin source')\""
+  }
+}

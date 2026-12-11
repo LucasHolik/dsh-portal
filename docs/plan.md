@@ -1,0 +1,65 @@
+# Phase 1 plan: proxy core
+
+Scope: the plugin entry point, configuration, cookie bootstrap and the proxy itself, tested against a stub origin. Packaging is Phase 2. Each part is one coherent, reviewable diff.
+
+Status values: `todo`, `in progress`, `done`.
+
+## Part 1: Plugin skeleton and listener configuration
+
+- **Complexity**: standard
+- **Goal**: a loadable Host plugin that validates a `listeners` array and starts nothing until a listener is configured.
+- **Changes**: `src/index.js` (entry, lifecycle), `src/config.js` (validation), `test/config.test.mjs`, `test/fixtures/` if needed.
+- **Tests**: accepts a loopback listener without TLS; accepts a listener with a complete TLS pair; rejects a wildcard address, a missing address or port, a port outside 1 to 65535, a TLS pair with only one file, and two listeners sharing an address and port.
+- **Acceptance criteria**: an invalid configuration fails with a message naming the offending field; a valid one starts every listener and disposes them on unload; no listener is started when the configuration is empty.
+- **Existing tests affected**: none
+- **Status**: todo
+
+## Part 2: Cookie bootstrap
+
+- **Complexity**: standard
+- **Goal**: obtain the owner cookie once from the Host's tokenised login URL and keep it fresh without clients ever seeing a token.
+- **Changes**: `src/cookie.js`; tests against a stub origin that mimics the token exchange and `Set-Cookie`.
+- **Tests**: the tokenised URL is requested exactly once while the cookie is valid; a `401` triggers one refresh and one retry; a second `401` is returned to the client rather than retried forever; a failed exchange reports a clear error and leaves the listener serving but refusing requests.
+- **Acceptance criteria**: forwarded requests carry the owner cookie and never carry the client's own cookie; refresh is single-flight under concurrent requests.
+- **Existing tests affected**: none
+- **Status**: todo
+
+## Part 3: HTTP proxy and header rewriting
+
+- **Complexity**: standard
+- **Goal**: forward every method and body to the loopback origin, stream the response back, and rewrite the headers the origin's trust fence checks.
+- **Changes**: `src/proxy.js`; tests against a stub origin that echoes headers and streams.
+- **Tests**: `Host` and `Origin` are rewritten to the loopback origin; hop-by-hop headers are dropped; request and response bodies stream without buffering; a `text/event-stream` response reaches the client incrementally; a large upload and a multipart response survive intact.
+- **Acceptance criteria**: no request header from the client can change the origin the proxy dials; chunked and content-length responses both pass; responses keep their status, content type and encoding.
+- **Existing tests affected**: none
+- **Status**: todo
+
+## Part 4: WebSocket upgrade relay
+
+- **Complexity**: high
+- **Goal**: relay upgrade requests so the RPC channel works through the proxy.
+- **Changes**: `src/upgrade.js`; tests with a stub WebSocket server.
+- **Tests**: an upgrade completes with the expected subprotocol and status `101`; frames travel both ways; a client close, an origin close and a socket error each tear down both sides exactly once; a failed origin handshake is reported to the client.
+- **Acceptance criteria**: the relay does no frame parsing; both sockets end when either ends; no listener leak after teardown.
+- **Existing tests affected**: none
+- **Status**: todo
+
+## Part 5: Native TLS listeners
+
+- **Complexity**: standard
+- **Goal**: serve HTTPS from a per-listener certificate and key, and refuse to fall back to HTTP.
+- **Changes**: `src/config.js` (TLS pair validation already added in Part 1), `src/index.js` (server creation); tests with a fixture certificate.
+- **Tests**: an HTTPS listener completes a handshake and serves a request; a missing, empty or mismatched pair rejects that listener with a clear error; an HTTP listener and an HTTPS listener can run at the same time.
+- **Acceptance criteria**: the certificate and key are read once and never re-read; no listener silently serves plain HTTP when TLS was configured.
+- **Existing tests affected**: none
+- **Status**: todo
+
+## Part 6: End-to-end verification against a real DSH Host
+
+- **Complexity**: standard
+- **Goal**: prove the proxy against the real GUI, and document how a user does the same.
+- **Changes**: `test/e2e.test.mjs` (skips with a clear reason when no DSH Host is available), a README section with the verification steps.
+- **Tests**: with a real Host, the GUI loads through a loopback listener, a session can be opened, and an event stream and the RPC channel stay connected; without one, the test skips and says why.
+- **Acceptance criteria**: the verified steps and their outcome are recorded in `docs/completed_plan.md`; the skip path is exercised in the default suite.
+- **Existing tests affected**: none
+- **Status**: todo

@@ -1,0 +1,84 @@
+# Decisions
+
+## Open
+
+### D-001. TypeScript with a build step, or plain ESM JavaScript?
+
+**Question**: should the plugin be written in TypeScript and compiled, or shipped as plain ESM JavaScript with no build step?
+
+**Context**: the plugin uses only Node built-ins and the `ctx` object it receives, so it needs few or no type imports from DSH packages. A build step adds `typescript` as a development dependency and a `dist/` artefact; plain JavaScript removes both but loses compile-time checking of the configuration shape.
+
+**Options**:
+- TypeScript with `tsc`: type safety, familiar to DSH package authors, costs one development dependency and a build gate.
+- Plain ESM JavaScript with JSDoc types: no build, still checked if a type checker is added later, weaker guarantees at authoring time.
+
+**Status**: open, needs the user.
+
+### D-002. Which linter?
+
+**Question**: which linter enforces the verification gate in `AGENTS.md` section 3?
+
+**Options**:
+- Biome: one dependency for lint and format, fast, small configuration.
+- ESLint plus TypeScript tooling: more plugins, heavier,
+- None for now: the gate is weaker and the placeholder script stays.
+
+**Status**: open. Related to D-003.
+
+### D-003. Which formatter?
+
+**Question**: which formatter keeps the code and documentation consistent?
+
+**Options**: Biome (shares one dependency and one configuration with D-002), Prettier (widely known, Markdown support is strong), none.
+
+**Status**: open. Related to D-002.
+
+### D-004. What should the default listener configuration be?
+
+**Question**: when a user installs the plugin and configures nothing, what should it do?
+
+**Options**:
+- Start nothing and require one listener: safest, but a user who installs and sees nothing may think it is broken.
+- Start a loopback listener on a fixed port such as 3088: immediately useful with `tailscale serve`, small surface, but it occupies a port by default.
+- Start nothing but print the example configuration.
+
+**Status**: open, needs the user. The README currently shows loopback plus an explicit tailnet listener.
+
+### D-005. Drop-in row first, or bundle packaging first?
+
+**Question**: which distribution shape does Phase 1 target?
+
+**Options**:
+- Drop-in row first: fastest path to testing the proxy inside the Desktop app, no package metadata needed.
+- Bundle first: appears in the plugin manager and installs with `dsh plugin add`, but packaging work delays the proxy.
+- Both in Phase 1: more scope.
+
+**Status**: open, needs the user. The rough plan places packaging in Phase 2.
+
+### D-006. Runtime dependency policy
+
+**Question**: may the plugin take runtime dependencies?
+
+**Options**: none (standard library only, easiest to audit and to run inside a Host of unknown shape); allow on a case-by-case basis with a record here; allow liberally.
+
+**Status**: open. Current intent, recorded in `AGENTS.md` section 10, is no runtime dependencies.
+
+### D-007. DSH compatibility policy
+
+**Question**: how should the plugin track DSH releases, given that `ctx.connection.authenticatedUrl()` is documented as the Web app's own helper rather than a third-party contract?
+
+**Options**: pin a tested minor version and refuse to start outside it; accept a range and probe the service at activation, degrading with a warning when it is missing; track `latest` with no checks.
+
+**Status**: open. A probe is planned for Phase 3.
+
+### D-008. License file and copyright holder
+
+**Question**: which license, and whose name goes in the notice?
+
+**Options**: MIT with "Lucas Holik" and the current year (conventional for a small public plugin); Apache-2.0 (patent grant, more ceremony); no license file (the repository stays unusable for others).
+
+**Status**: open, needs the user. The project was discussed as MIT.
+
+## Closed
+
+None yet.
