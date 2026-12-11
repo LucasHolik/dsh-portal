@@ -20,7 +20,7 @@ Sessions end, contexts get compacted and containers get reclaimed, so work must 
 ### The overseer (the main agent the user talks to)
 
 - Owns planning, coordination, documentation, `user-scripts/` and git.
-- May commit, push, open PRs and merge PRs without asking.
+- May commit, push and open PRs without asking, but must get the user's explicit approval before merging any PR.
 - Does **not** write feature code or tests itself. All code changes go through the implement/review loop (section 4).
 - May edit `ARCHITECTURE.md`, `user-scripts/*` and everything in `docs/` directly.
 - Keeps its own context lean. Broad codebase searches and large file reads go to subagents, which report back short summaries.
@@ -104,11 +104,12 @@ Only four docs live in the repository root: `README.md`, `AGENTS.md`, `CLAUDE.md
 
 - Never commit directly to the default branch. Work on a branch per phase (or per large part).
 - Commit after each approved part: `Phase X, part Y: <short description>` (plus `[skip ci]` if CI exists).
-- Open a PR when a phase is complete; merge only when tests, lint and type checks pass locally and every part is approved. Never force-push or rewrite shared history.
+- Open a PR when a phase is complete. Merge only with the user's explicit approval, and only when tests, lint and type checks pass locally and every part is approved. Never force-push or rewrite shared history. Never merge a PR on your own initiative, including one you opened yourself.
 - **Secrets**: Never commit API keys, tokens, passwords, `.env` files or credentials. Use environment variables and a placeholder `.env.example`. Ensure `.gitignore` covers secret files. If a secret is ever committed, stop and alert the user immediately.
 
 ## 8. When to stop and ask the user
 
+- Before merging a pull request, at any stage and whichever agent opened it.
 - Implement/review loop fails three times on a part.
 - Best option for a decision is not obvious (record as open in `docs/decisions.md` first).
 - A `high` or `critical` bug is found.
