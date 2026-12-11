@@ -42,7 +42,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the URL form carries brackets and the rewritten `Host` header is well formed.
 
-**Status**: not handled.
+**Status**: handled by `rewrites Host with brackets for an IPv6 loopback origin` in `test/proxy.test.mjs`.
 
 ### E-015. The same IPv6 literal is configured with and without a zone suffix
 
@@ -68,7 +68,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: one refresh, one retry, and a clear failure if the retry also fails.
 
-**Status**: handled by `execute refreshes once on 401 and retries with the new cookie` and `a second 401 is returned after exactly two sends and one refresh` in `test/cookie.test.mjs`; the proxy still has to use the seam (Part 3).
+**Status**: handled by `execute refreshes once on 401 and retries with the new cookie` and `a second 401 is returned after exactly two sends and one refresh` in `test/cookie.test.mjs`, and by `refreshes once on 401 and retries a request without a body` and `passes a second 401 through after exactly one refresh` in `test/proxy.test.mjs`.
 
 ### E-007. Several requests arrive at once with a stale cookie
 
@@ -84,7 +84,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the client's cookie is replaced, never merged, so only the proxy's cookie reaches the origin.
 
-**Status**: handled by `authorize replaces every cookie header variant and preserves the rest` in `test/cookie.test.mjs`; Part 3 applies it to forwarded requests.
+**Status**: handled by `authorize replaces every cookie header variant and preserves the rest` in `test/cookie.test.mjs` and `forwards the owner cookie and never a client cookie` in `test/proxy.test.mjs`.
 
 ## Proxying
 
@@ -102,7 +102,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: chunks reach the client as they are produced, with no compression added at the proxy.
 
-**Status**: not handled (Phase 1, Part 3).
+**Status**: handled by `delivers text/event-stream events incrementally with no added encoding` and `streams the response to the client before the origin ends` in `test/proxy.test.mjs`.
 
 ### E-011. Large uploads and multipart responses
 
@@ -110,7 +110,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: bodies stream in both directions without a size cap or an in-memory copy of the whole body.
 
-**Status**: not handled (Phase 1, Part 3).
+**Status**: handled by `streams the request body without waiting for the client to finish` and `carries a multi-megabyte upload and a multipart response byte for byte` in `test/proxy.test.mjs`.
 
 ### E-012. The proxy is configured to point at itself
 
@@ -127,6 +127,30 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the plugin should reach the origin or report a clear incompatibility. Today the cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`.
 
 **Status**: not handled. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3.
+
+### E-018. The de facto `Proxy-Connection` header arrives from the client
+
+**Situation**: a client sends `Proxy-Connection`, which is not standard but is treated as hop-by-hop by convention.
+
+**Expected behaviour**: the header is dropped like the other hop-by-hop headers.
+
+**Status**: not handled (B-003).
+
+### E-019. The client disconnects during the cookie bootstrap or 401 refresh
+
+**Situation**: the client aborts while the session is waiting for the token exchange.
+
+**Expected behaviour**: no origin request is made after the abort.
+
+**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner.
+
+### E-020. The client sends dot segments, backslashes or `OPTIONS *`
+
+**Situation**: a request target such as `/a/../b`, `/a/%2e%2e/b`, `/a\b` or `OPTIONS *`.
+
+**Expected behaviour**: the request still reaches the fixed loopback origin and cannot escape it; normalising the path is acceptable.
+
+**Status**: handled by design: the proxy rebuilds the target from the `new URL` pathname and query, so the dial target is fixed, dot segments are normalised and `OPTIONS *` becomes `/*`. Not separately tested.
 
 ## Operations
 

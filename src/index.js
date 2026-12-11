@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { resolveConfig } from './config.js'
+import { createCookieSession } from './cookie.js'
+import { createProxyHandler } from './proxy.js'
 
 export const inject = ['webServer', 'connection']
 
@@ -14,6 +16,8 @@ export const inject = ['webServer', 'connection']
  * @typedef {object} PortalContext
  * @property {(callback: () => () => void, name?: string) => unknown} effect
  * @property {PortalLogger} [logger]
+ * @property {{ getOrigin: () => string }} webServer Host web server service.
+ * @property {{ authenticatedUrl: (url: string) => string }} connection Host connection service.
  */
 
 /**
@@ -22,25 +26,6 @@ export const inject = ['webServer', 'connection']
  * @property {number} port Port to bind, 1 through 65535.
  * @property {{ certFile: string, keyFile: string }} [tls] Present to serve HTTPS.
  */
-
-/**
- * Interim request handler until Part 3 wires the proxy.
- *
- * It intentionally owns the full response lifecycle so replacing it with the
- * proxy is the only change that handler needs.
- *
- * @param {import('node:http').IncomingMessage} _request
- * @param {import('node:http').ServerResponse} response
- */
-function interimProxyHandler(_request, response) {
-  const body = 'dsh-portal: proxy not wired yet\n'
-  response.writeHead(503, {
-    'content-type': 'text/plain; charset=utf-8',
-    'content-length': Buffer.byteLength(body),
-    'cache-control': 'no-store',
-  })
-  response.end(body)
-}
 
 /**
  * Cordis Host plugin entry point.
@@ -56,8 +41,15 @@ export function apply(ctx, config) {
   const { listeners } = resolveConfig(config)
   if (listeners.length === 0) return
 
+  const origin = ctx.webServer.getOrigin()
+  const session = createCookieSession({
+    origin,
+    authenticatedUrl: (url) => ctx.connection.authenticatedUrl(url),
+  })
+  const proxyHandler = createProxyHandler({ origin, session })
+
   ctx.effect(() => {
-    const servers = startListeners(listeners, ctx)
+    const servers = startListeners(listeners, ctx, proxyHandler)
     return () => {
       for (const server of servers) closeServer(server)
     }
@@ -70,14 +62,15 @@ export function apply(ctx, config) {
  *
  * @param {ListenerConfig[]} listeners
  * @param {PortalContext} ctx
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
  * @returns {import('node:http').Server[]}
  */
-function startListeners(listeners, ctx) {
+function startListeners(listeners, ctx, handler) {
   /** @type {import('node:http').Server[]} */
   const servers = []
   try {
     for (const listener of listeners) {
-      servers.push(startListener(listener, ctx))
+      servers.push(startListener(listener, ctx, handler))
     }
     return servers
   } catch (error) {
@@ -89,12 +82,13 @@ function startListeners(listeners, ctx) {
 /**
  * @param {ListenerConfig} listener
  * @param {PortalContext} ctx
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
  * @returns {import('node:http').Server}
  */
-function startListener(listener, ctx) {
+function startListener(listener, ctx, handler) {
   const server = listener.tls
-    ? createHttpsServer(readTlsPair(listener.tls), interimProxyHandler)
-    : createHttpServer(interimProxyHandler)
+    ? createHttpsServer(readTlsPair(listener.tls), handler)
+    : createHttpServer(handler)
 
   // An asynchronous listen failure is a per-listener problem: report it and
   // leave the Host running. Retry is Phase 3 (E-001).

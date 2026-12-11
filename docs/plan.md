@@ -33,7 +33,8 @@ Status values: `todo`, `in progress`, `done`.
 - **Tests**: `Host` and `Origin` are rewritten to the loopback origin; hop-by-hop headers are dropped; request and response bodies stream without buffering; a `text/event-stream` response reaches the client incrementally; a large upload and a multipart response survive intact.
 - **Acceptance criteria**: no request header from the client can change the origin the proxy dials; chunked and content-length responses both pass; responses keep their status, content type and encoding.
 - **Existing tests affected**: `test/index.test.mjs` two lifecycle tests assert the interim 503 body; their setup gains fake Host services and the assertions become proxied-response assertions. Approved by the user on 2026-12-11.
-- **Status**: todo
+- **Status**: done
+- **Follow-ups**: add a response-direction hop-by-hop drop test (the code drops them at `src/proxy.js` but only the request direction is asserted); drop the de facto `Proxy-Connection` header (B-003); consider avoiding the one outbound request a client abort can still send during cookie bootstrap or 401 refresh; `new URL` normalises dot segments, backslashes and `OPTIONS *` before forwarding (accepted, not separately tested).
 
 ## Part 4: WebSocket upgrade relay
 

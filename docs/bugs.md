@@ -26,6 +26,18 @@
 
 **Status**: open (found in the Part 2 review; harden in Phase 3)
 
+### B-003. The de facto `Proxy-Connection` header is forwarded
+
+**Description**: the hop-by-hop set omits `proxy-connection`, so a client can send it to the loopback origin unless it also names it in `Connection`. It is not a standard header and the origin ignores it; the effect is cosmetic.
+
+**Steps to reproduce**: send `Proxy-Connection: keep-alive` through the proxy and echo the origin's request headers.
+
+**Severity**: low
+
+**Location**: `src/proxy.js`, `HOP_BY_HOP_HEADERS`
+
+**Status**: open (found in the Part 3 review)
+
 ## Fixed
 
 None yet.

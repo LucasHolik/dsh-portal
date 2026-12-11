@@ -11,19 +11,31 @@ const certFile = fileURLToPath(new URL('./fixtures/test-only-cert.pem', import.m
 const keyFile = fileURLToPath(new URL('./fixtures/test-only-key.pem', import.meta.url))
 const missingKeyFile = fileURLToPath(new URL('./fixtures/missing-key.pem', import.meta.url))
 
+const TOKEN = 'known-test-token-4f8c2'
+const COOKIE_NAME = 'dsh_portal_session'
+const STUB_BODY = 'dsh-portal stub origin\n'
+
 /**
  * A minimal Host context: `effect` runs the callback immediately, stores the
- * disposer and records the effect registration.
+ * disposer and records the effect registration. `webServer` and `connection`
+ * are stubbed even though some tests never reach the proxy, because activation
+ * always captures them.
  *
- * @param {{ logger?: { warn: (...args: unknown[]) => void } }} [options]
+ * @param {{ logger?: { warn: (...args: unknown[]) => void }, origin?: string }} [options]
  */
-function createFakeContext({ logger } = {}) {
+function createFakeContext({ logger, origin = 'http://127.0.0.1:9' } = {}) {
   /** @type {{ name: string | undefined, dispose: () => void }[]} */
   const effects = []
 
   return {
     effects,
     logger,
+    webServer: {
+      getOrigin: () => origin,
+    },
+    connection: {
+      authenticatedUrl: (url) => `${url}/?token=${TOKEN}`,
+    },
     /**
      * @param {() => () => void} callback
      * @param {string} [name]
@@ -34,6 +46,47 @@ function createFakeContext({ logger } = {}) {
       return dispose
     },
   }
+}
+
+/**
+ * Start a small stub Host origin: the token exchange answers with the owner
+ * cookie and every other request is answered only when that cookie is present.
+ *
+ * @returns {Promise<{ origin: string, server: import('node:http').Server }>}
+ */
+async function startStubOrigin() {
+  /** @type {string | null} */
+  let validCookie = null
+  let exchanges = 0
+
+  const server = createServer((request, response) => {
+    if ((request.url ?? '').startsWith('/?token=')) {
+      exchanges += 1
+      validCookie = `${COOKIE_NAME}=session-${exchanges}`
+      response.writeHead(302, {
+        location: './',
+        'set-cookie': `${validCookie}; Path=/; HttpOnly; SameSite=Strict`,
+      })
+      response.end()
+      return
+    }
+
+    if (request.headers.cookie !== validCookie) {
+      response.writeHead(401, { 'content-type': 'text/plain' })
+      response.end('unauthorized')
+      return
+    }
+
+    response.writeHead(200, {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-length': Buffer.byteLength(STUB_BODY),
+    })
+    response.end(STUB_BODY)
+  })
+
+  await listen(server, '127.0.0.1', 0)
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address())
+  return { origin: `http://127.0.0.1:${address.port}`, server }
 }
 
 /**
@@ -176,9 +229,10 @@ function withTimeout(promise, ms, message) {
   ]).finally(() => clearTimeout(timer))
 }
 
-test('starts every configured listener, answers 503 and closes them on disposal', async () => {
+test('starts every configured listener, proxies to the origin and closes them on disposal', async () => {
   const [firstPort, secondPort] = await freePorts(2)
-  const ctx = createFakeContext()
+  const stub = await startStubOrigin()
+  const ctx = createFakeContext({ origin: stub.origin })
 
   apply(ctx, {
     listeners: [
@@ -193,12 +247,13 @@ test('starts every configured listener, answers 503 and closes them on disposal'
   try {
     for (const port of [firstPort, secondPort]) {
       const response = await get(port)
-      assert.equal(response.status, 503)
+      assert.equal(response.status, 200)
       assert.match(String(response.headers['content-type']), /^text\/plain/)
-      assert.match(response.body, /dsh-portal: proxy not wired yet/)
+      assert.equal(response.body, STUB_BODY)
     }
   } finally {
     disposeEffects(ctx)
+    await closeQuietly(stub.server)
   }
 
   assert.deepEqual(ctx.effects, [])
@@ -229,7 +284,8 @@ test('rejects an invalid configuration before registering an effect', () => {
 
 test('serves a TLS listener over HTTPS and never falls back to plain HTTP', async () => {
   const [port] = await freePorts(1)
-  const ctx = createFakeContext()
+  const stub = await startStubOrigin()
+  const ctx = createFakeContext({ origin: stub.origin })
 
   apply(ctx, {
     listeners: [{ address: '127.0.0.1', port, tls: { certFile, keyFile } }],
@@ -237,13 +293,14 @@ test('serves a TLS listener over HTTPS and never falls back to plain HTTP', asyn
 
   try {
     const response = await get(port, { tls: true })
-    assert.equal(response.status, 503)
-    assert.match(response.body, /dsh-portal: proxy not wired yet/)
+    assert.equal(response.status, 200)
+    assert.equal(response.body, STUB_BODY)
 
     // A plain HTTP client cannot complete a request against the same port.
     await assert.rejects(get(port))
   } finally {
     disposeEffects(ctx)
+    await closeQuietly(stub.server)
   }
 })
 
