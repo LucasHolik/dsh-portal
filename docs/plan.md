@@ -51,11 +51,12 @@ Status values: `todo`, `in progress`, `done`.
 
 - **Complexity**: standard
 - **Goal**: serve HTTPS from a per-listener certificate and key, and refuse to fall back to HTTP.
-- **Changes**: `src/config.js` (TLS pair validation already added in Part 1), `src/index.js` (server creation); tests with a fixture certificate.
-- **Tests**: an HTTPS listener completes a handshake and serves a request; a missing, empty or mismatched pair rejects that listener with a clear error; an HTTP listener and an HTTPS listener can run at the same time.
+- **Changes**: `src/index.js` (material diagnostics and server creation; the path-shape validation in `src/config.js` was complete in Part 1 and needed no change); `test/tls.test.mjs`; a second test-only fixture pair under `test/fixtures/`.
+- **Tests**: an HTTPS listener completes a handshake and serves a request through the proxy; a missing, empty, unreadable, malformed or mismatched pair rejects that listener with an error naming the file or files and binds nothing; an HTTP listener and an HTTPS listener can run at the same time; plain HTTP cannot use the TLS port; the pair is read once, proved by rotating and deleting the files after activation and comparing the peer certificate fingerprint; a later TLS failure closes an earlier listener.
 - **Acceptance criteria**: the certificate and key are read once and never re-read; no listener silently serves plain HTTP when TLS was configured.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: done
+- **Follow-ups**: an encrypted private key is rejected with the key file named, but Node reports an unhelpful OpenSSL reason; there is no passphrase support by design, and E-013 records the wording. A chain file is validated against its first certificate, so leaf-first ordering is assumed and an intermediate-first bundle is rejected as a mismatch rather than with an ordering-specific message. The unreadable-key case is not separately tested; it shares the `readTlsFile` path with the tested unreadable certificate and missing key.
 
 ## Part 6: End-to-end verification against a real DSH Host
 

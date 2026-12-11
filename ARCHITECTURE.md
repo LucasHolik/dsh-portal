@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 4 landed: the plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, and relays WebSocket upgrades byte for byte with the same header rewriting. The GUI's RPC channel can now connect through the proxy. The dedicated TLS test suite (Part 5) and the end-to-end check against a real Host (Part 6) remain; HTTPS listener creation already exists from Part 1.
+Phase 1 (proxy core) is in progress on `phase-1-proxy-core`. Parts 1 to 5 landed: the plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, and relays WebSocket upgrades byte for byte with the same header rewriting. TLS listeners validate and read their certificate and key once at activation, name the offending file on failure and never fall back to HTTP. The GUI's RPC channel can connect through the proxy. The end-to-end check against a real Host (Part 6) remains.
 
 ## Repository layout
 
@@ -30,7 +30,7 @@ Both are documented in the installed DSH package (`docs/subsystems/web-server.md
 
 | Module | Responsibility |
 |---|---|
-| `src/index.js` | Plugin entry: configuration, Host services, listener lifecycle, HTTP/HTTPS server creation |
+| `src/index.js` | Plugin entry: configuration, Host services, listener lifecycle, HTTP/HTTPS server creation, TLS pair validation and diagnostics |
 | `src/config.js` | Listener validation: concrete address, port range, wildcard rejection, TLS pair, duplicates |
 | `src/cookie.js` | Token exchange, cookie cache, single-flight refresh, one retry on `401`, cookie replacement |
 | `src/proxy.js` | Fixed-target dialling, header rewriting, streaming request and response, hop-by-hop removal, error mapping |
@@ -49,4 +49,4 @@ The proxy is one hop inside the machine and never reaches the internet. TLS, whe
 
 ## Tests
 
-`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin. `test/fixtures/` holds a self-signed certificate and key used only by tests.
+`npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin; `test/tls.test.mjs` covers the real handshake and proxied request, simultaneous HTTP and HTTPS listeners, refusal of plain HTTP on a TLS port, missing, empty, unreadable, malformed and mismatched material, transactional teardown, and the read-once guarantee after rotation and removal. `test/fixtures/` holds two self-signed certificate and key pairs used only by tests.

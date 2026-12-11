@@ -1,3 +1,4 @@
+import { createPrivateKey, X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
@@ -98,7 +99,7 @@ function startListeners(listeners, ctx, handler, upgradeHandler) {
  */
 function startListener(listener, ctx, handler, upgradeHandler) {
   const server = listener.tls
-    ? createHttpsServer(readTlsPair(listener.tls), handler)
+    ? createHttpsListener(listener.tls, handler)
     : createHttpServer(handler)
 
   // Upgrades are registered on the listener's own server, not on the Host's
@@ -118,16 +119,85 @@ function startListener(listener, ctx, handler, upgradeHandler) {
 }
 
 /**
- * Read the PEM material once, at activation. The material is never re-read,
- * and a read failure is reported against the file that could not be read.
+ * Read the TLS pair and build the HTTPS server from the in-memory material.
+ * The pair is validated before the server exists, so a bad pair rejects this
+ * listener instead of falling back to plain HTTP.
+ *
+ * @param {{ certFile: string, keyFile: string }} tls
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @returns {import('node:https').Server}
+ */
+function createHttpsListener(tls, handler) {
+  const material = readTlsPair(tls)
+  try {
+    return createHttpsServer(material, handler)
+  } catch (cause) {
+    throw new Error(
+      `dsh-portal: cannot create an HTTPS listener from TLS certificate file ${tls.certFile} and TLS key file ${tls.keyFile}: ${describeError(cause)}`,
+      { cause },
+    )
+  }
+}
+
+/**
+ * Read the PEM material once, at activation, and prove the key belongs to the
+ * certificate. The buffers are handed to the server, which never re-reads the
+ * files. A missing or unreadable file names that file; empty content and a
+ * mismatched pair name both, because either could be the culprit.
  *
  * @param {{ certFile: string, keyFile: string }} tls
  * @returns {{ cert: Buffer, key: Buffer }}
  */
 function readTlsPair(tls) {
-  return {
-    cert: readTlsFile(tls.certFile, 'TLS certificate'),
-    key: readTlsFile(tls.keyFile, 'TLS key'),
+  const cert = readTlsFile(tls.certFile, 'TLS certificate')
+  const key = readTlsFile(tls.keyFile, 'TLS key')
+
+  if (cert.length === 0 || key.length === 0) {
+    const empty = cert.length === 0 ? tls.certFile : tls.keyFile
+    throw new Error(
+      `dsh-portal: TLS certificate file ${tls.certFile} and TLS key file ${tls.keyFile} must both contain PEM material; ${empty} is empty`,
+    )
+  }
+
+  const certificate = parseTlsCertificate(cert, tls.certFile)
+  const privateKey = parseTlsKey(key, tls.keyFile)
+  if (!certificate.checkPrivateKey(privateKey)) {
+    throw new Error(
+      `dsh-portal: TLS key file ${tls.keyFile} does not match TLS certificate file ${tls.certFile}`,
+    )
+  }
+
+  return { cert, key }
+}
+
+/**
+ * @param {Buffer} cert
+ * @param {string} certFile
+ * @returns {X509Certificate}
+ */
+function parseTlsCertificate(cert, certFile) {
+  try {
+    return new X509Certificate(cert)
+  } catch (cause) {
+    throw new Error(
+      `dsh-portal: cannot parse TLS certificate file ${certFile}: ${describeError(cause)}`,
+      { cause },
+    )
+  }
+}
+
+/**
+ * @param {Buffer} key
+ * @param {string} keyFile
+ * @returns {import('node:crypto').KeyObject}
+ */
+function parseTlsKey(key, keyFile) {
+  try {
+    return createPrivateKey(key)
+  } catch (cause) {
+    throw new Error(`dsh-portal: cannot parse TLS key file ${keyFile}: ${describeError(cause)}`, {
+      cause,
+    })
   }
 }
 

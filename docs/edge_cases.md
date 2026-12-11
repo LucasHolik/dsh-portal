@@ -168,7 +168,23 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: that listener refuses to start and the error names the file; no fallback to plain HTTP.
 
-**Status**: not handled (Phase 1, Part 5).
+**Status**: handled by `rejects a missing certificate or key file, naming it, and binds nothing`, `rejects an empty certificate or key file, naming both files, and binds nothing`, `rejects an unreadable certificate file, naming it, and binds nothing`, `rejects malformed PEM material, naming the offending file, and binds nothing` and `rejects a key that does not match the certificate, naming both files, and binds nothing` in `test/tls.test.mjs` (Phase 1, Part 5). An encrypted private key is rejected with the key file named; there is no passphrase support by design, and Node's OpenSSL reason is unhelpful. Whitespace-only material gets the parse diagnostic naming the file rather than the "empty" wording.
+
+### E-022. A TLS certificate chain is ordered intermediate first
+
+**Situation**: `certFile` holds a chain whose first certificate is not the leaf, so the private key does not match it.
+
+**Expected behaviour**: the listener refuses to start rather than serving a broken chain.
+
+**Status**: handled by the same mismatch path, which refuses activation and names both files. The error does not explain the ordering, because validation compares the key against the first certificate and assumes leaf-first PEM, as documented by the Host web server. Covered by `rejects a key that does not match the certificate, naming both files, and binds nothing` in `test/tls.test.mjs`.
+
+### E-023. TLS material is rotated or removed after activation
+
+**Situation**: the certificate and key files are replaced or deleted while a listener is running.
+
+**Expected behaviour**: the listener keeps serving the material it read once at activation; a restart is required to pick up new material.
+
+**Status**: handled by `serves the activated certificate after the files are rotated and removed` in `test/tls.test.mjs` (Phase 1, Part 5). The test compares the peer certificate fingerprint after each step and would fail if the listener re-read the files.
 
 ### E-014. Tailscale is running but `serve` is not configured
 
