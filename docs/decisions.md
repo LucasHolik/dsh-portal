@@ -81,4 +81,18 @@
 
 ## Closed
 
-None yet.
+### D-009. Who may merge pull requests?
+
+**Question**: may the overseer merge a pull request without asking the user?
+
+**Context**: the first version of `AGENTS.md` allowed the overseer to merge freely, and the setup PR was merged that way. The user corrected this: a pull request exists so that they can see a change before it lands on the default branch, and an agent that merges on its own initiative defeats that purpose.
+
+**Options**:
+- Merge freely: fastest, but the user loses the review point that the branch and PR are for.
+- Merge only with the user's explicit approval: one extra round trip per PR, but every change is seen before it becomes part of the default branch.
+
+**Choice**: the overseer may commit, push and open PRs, and must get the user's explicit approval before merging any PR, at any stage and whichever agent opened it.
+
+**Reason**: the user wants to review changes before they reach the default branch.
+
+**Decided by**: the user, 2026-12-11.
