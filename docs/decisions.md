@@ -2,24 +2,28 @@
 
 ## Open
 
+None. Every decision needed for Phase 3 is closed below.
+
+## Closed
+
 ### D-010. How should listener state be reported?
 
 **Question**: how should the plugin report whether each listener is starting, listening, retrying or failed?
 
-**Context**: Phase 3 adds retry, so a user needs to know why a listener is not up. The plugin has no status surface today; logs are the only output. The Host exposes the tools service, while the plugin manager card is static and cannot show live state. A client panel would need a client bundle, a Web UI slot and a UI review.
+**Context**: Phase 3 adds retry, so a user needs to know why a listener is not up. The plugin has no status surface today; logs are the only output. The plugin manager card is static and cannot show live state. A client panel would need a client bundle, a Web UI slot and a UI review.
 
 **Options**:
 
 - Structured log lines only: smallest, no new Host service, but not queryable and easy to miss.
-- Read-only DSH tool `dsh_portal_status`: queryable by the agent, works even when a listener is retrying or failed, no client bundle; adds a model-facing tool definition and a small tools registration.
-- Web UI status panel: richest, but needs a client manifest, module, slot and UI review, which is larger than Phase 3. A client panel ships in the same bundle (`dsh.client` and a `./client` export) and loads in the existing Web GUI, so the user installs the plugin normally and does not need a custom DeepSeek app. It needs a client module, a slot and a Host-to-client data path, and it can display the configured allowlist.
-- Read-only tool and client panel together: both share the status registry, so the agent can query the state and the user can see the state and allowlist in the GUI; this adds a fourth part and a UI review.
+- Read-only DSH tool `dsh_portal_status`: queryable by the agent, works even when a listener is retrying or failed, no client bundle; adds a model-facing tool definition.
+- Web UI status panel: richest, but needs a client manifest, module, slot and UI review. A client panel ships in the same bundle (`dsh.client` and a `./client` export) and loads in the existing Web GUI, so the user installs the plugin normally and does not need a custom DeepSeek app. It needs a client module, a slot and a Host-to-client data path, and it can display the configured allowlist.
+- Read-only tool and client panel together: both share the status registry, so the agent can query the state and the user can see the state and allowlist in the GUI.
 
-**Recommendation**: the read-only tool, plus the client panel when you want the allowlist and listener state visible in the GUI. The tool is cheap once the status registry exists and can register through `ctx.inject(['tools'], ...)`, so the plugin still activates in a profile without the tools service and falls back to logs. The panel is the larger piece and needs its own part.
+**Choice**: a read-only Web UI status and allowlist panel, with structured logs kept as the fallback. No agent tool.
 
-**Why it needs a decision**: it changes the user-visible surface and, for the panel, adds a client module, a Host-to-client data path and a UI review.
+**Reason**: the user wants the listener state and the configured allowlist visible in the GUI. The panel is the human-facing surface and needs no LLM. The agent does not need the listener state, and a model-facing tool would add prompt surface for a question the user can answer in the panel. The panel ships in the same bundle and loads in the existing Web GUI, so installation stays a normal `dsh plugin add`; it needs a client module, a slot, a Host-to-client data path and a UI review. The logs remain for headless diagnosis.
 
-## Closed
+**Decided by**: the user, 2026-12-12.
 
 ### D-011. What retry policy should a listener that cannot bind use?
 
