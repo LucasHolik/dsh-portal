@@ -174,3 +174,22 @@ test('ships a self-contained preview at the detail-page size', () => {
   })
   assert.match(preview, /viewBox="0 0 640 300"/)
 })
+
+test('exports the browser client and ships its source', () => {
+  assert.equal(manifest.exports['./client'], './src/client.js')
+
+  const clientUrl = new URL('../src/client.js', import.meta.url)
+  assert.ok(existsSync(clientUrl), 'the client entry src/client.js is missing')
+  assert.ok(manifest.files.includes('src'), 'files does not cover the client source')
+})
+
+test('declares the client manifest for the Web GUI', () => {
+  assert.ok(manifest.dsh.client, 'dsh.client is missing')
+  assert.equal(manifest.dsh.client.platform, 'web')
+  assert.equal(manifest.dsh.client.immediately, true)
+  assert.deepEqual(manifest.dsh.client.inject, [
+    '@deepseek-ai/dsh-client-locale',
+    '@deepseek-ai/dsh-client-ui-settings-plugins',
+  ])
+  assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
+})

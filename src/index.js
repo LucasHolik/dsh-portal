@@ -17,6 +17,9 @@ export const inject = ['webServer', 'connection']
 /** The body of every allowlist refusal; it names no rule, token or cookie. */
 const DENIED_BODY = 'dsh-portal: address not allowed\n'
 
+/** The exact path of the read-only status route on the Host's `/api` bridge. */
+const STATUS_PATH = '/api/dsh-portal/status'
+
 /**
  * @typedef {object} PortalLogger
  * @property {(message: string) => void} [info]
@@ -25,11 +28,29 @@ const DENIED_BODY = 'dsh-portal: address not allowed\n'
  */
 
 /**
+ * The exact Fetch-route seam on the Host Connection service. It is optional so
+ * a Host that lacks it, or a test context that stubs only `authenticatedUrl`,
+ * still activates.
+ *
+ * @typedef {object} PortalFetchRoute
+ * @property {string} path Exact path below `/api`.
+ * @property {string[]} methods Methods this route owns.
+ * @property {'buffered' | 'streaming'} requestBody How the bridge presents the body.
+ * @property {() => Promise<Response>} fetch Token-free handler.
+ */
+
+/**
+ * @typedef {object} PortalFetchRegistry
+ * @property {(route: PortalFetchRoute) => () => void} register
+ *   Registers one route and returns its disposer.
+ */
+
+/**
  * @typedef {object} PortalContext
  * @property {(callback: () => () => void, name?: string) => unknown} effect
  * @property {PortalLogger} [logger]
  * @property {{ getOrigin: () => string }} webServer Host web server service.
- * @property {{ authenticatedUrl: (url: string) => string }} connection Host connection service.
+ * @property {{ authenticatedUrl: (url: string) => string, fetch?: PortalFetchRegistry }} connection Host connection service.
  */
 
 /**
@@ -120,15 +141,43 @@ export function apply(ctx, config, tuning = {}) {
         ),
     })
 
+    // The panel reads this route from a browser on the same origin. The body is
+    // the supervisor's token-free snapshot and is never cached.
+    const unregisterStatus = registerStatusRoute(ctx, () => supervisor.status())
+
     return () => {
       // Upgraded sockets are no longer tracked by the HTTP server, so the
       // relay and the denial tracker must release them before the listeners
       // close.
       upgrade.close()
       deniedUpgrades.close()
+      unregisterStatus?.()
       supervisor.close()
     }
   }, 'dsh-portal.listeners')
+}
+
+/**
+ * Register the read-only status route on the Host's existing `/api` bridge.
+ * Registration is optional: a Host or test context without the exact Fetch
+ * seam keeps activating, and the panel then reports the portal as unavailable.
+ *
+ * @param {PortalContext} ctx
+ * @param {() => import('./listener.js').ListenerStatus[]} status
+ * @returns {(() => void) | null} Route disposer, or null when the seam is absent.
+ */
+function registerStatusRoute(ctx, status) {
+  if (typeof ctx.connection?.fetch?.register !== 'function') return null
+
+  return ctx.connection.fetch.register({
+    path: STATUS_PATH,
+    methods: ['GET'],
+    requestBody: 'buffered',
+    fetch: () =>
+      Promise.resolve(
+        Response.json({ listeners: status() }, { headers: { 'cache-control': 'no-store' } }),
+      ),
+  })
 }
 
 /**
