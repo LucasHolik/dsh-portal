@@ -11,12 +11,15 @@
 **Options**:
 
 - Structured log lines only: smallest, no new Host service, but not queryable and easy to miss.
-- Read-only DSH tool `dsh_portal_status`: queryable by the agent, works even when a listener is retrying or failed, no client bundle; adds the tools service to `inject` and a raw JSON Schema tool definition.
-- Web UI status panel: richest, but needs a client manifest, module, slot and UI review, which is larger than Phase 3.
+- Read-only DSH tool `dsh_portal_status`: queryable by the agent, works even when a listener is retrying or failed, no client bundle; adds a model-facing tool definition and a small tools registration.
+- Web UI status panel: richest, but needs a client manifest, module, slot and UI review, which is larger than Phase 3. A client panel ships in the same bundle (`dsh.client` and a `./client` export) and loads in the existing Web GUI, so the user installs the plugin normally and does not need a custom DeepSeek app. It needs a client module, a slot and a Host-to-client data path, and it can display the configured allowlist.
+- Read-only tool and client panel together: both share the status registry, so the agent can query the state and the user can see the state and allowlist in the GUI; this adds a fourth part and a UI review.
 
-**Recommendation**: the read-only tool, alongside the structured logs. It gives the agent a direct way to diagnose a failed or retrying listener without a client bundle.
+**Recommendation**: the read-only tool, plus the client panel when you want the allowlist and listener state visible in the GUI. The tool is cheap once the status registry exists and can register through `ctx.inject(['tools'], ...)`, so the plugin still activates in a profile without the tools service and falls back to logs. The panel is the larger piece and needs its own part.
 
-**Why it needs a decision**: it changes the plugin's `inject` to require the tools service and adds a model-facing tool, which is a user-visible surface.
+**Why it needs a decision**: it changes the user-visible surface and, for the panel, adds a client module, a Host-to-client data path and a UI review.
+
+## Closed
 
 ### D-011. What retry policy should a listener that cannot bind use?
 
@@ -30,9 +33,11 @@
 - A finite number of attempts, then failed: less log noise, but a tailnet that comes up later needs a Host restart.
 - A fixed interval indefinitely: simplest, but no back-off and more log noise.
 
-**Recommendation**: indefinite exponential back-off with the cap, because the common failure is an address that is not up yet and the status surface makes a permanent failure visible. The delay schedule stays internal and is injectable for tests.
+**Choice**: indefinite exponential back-off, base 1 s, cap 30 s, reset on success, retrying `EADDRINUSE`, `EADDRNOTAVAIL`, `ENETDOWN`, `ENETUNREACH` and `EACCES`; other errors fail that listener only.
 
-**Why it needs a decision**: unlimited retries are a deliberate trade-off against a permanently bad configuration.
+**Reason**: the common failure is a tailnet address that is not up yet, and the plugin should recover without a Host restart. The cap keeps the log noise bounded, and the status surface makes a permanent failure visible. The delay schedule stays internal and is injectable for tests.
+
+**Decided by**: the user, 2026-12-12.
 
 ### D-012. What shape should the optional source-address allowlist take?
 
@@ -46,11 +51,11 @@
 - A global allowlist for every listener: simpler, but a loopback listener and a tailnet listener need different rules.
 - Exact IP literals only: simpler, but unwieldy for a tailnet range.
 
-**Recommendation**: the per-listener CIDR list, checked against the socket remote address, never a forwarding header. An allowlist that is configured fails closed when the remote address is missing.
+**Choice**: a per-listener `allow` array of IPv4 or IPv6 literals and CIDRs; omitted means allow all; an empty array is a configuration error.
 
-**Why it needs a decision**: it adds a security-sensitive configuration field and defines the default trust model.
+**Reason**: a listener's trust differs, and a CIDR covers a tailnet or LAN range while a literal covers one device, so the same field can restrict a listener to a single phone or to a whole subnet. The check uses the socket remote address, never a forwarding header, and fails closed when the remote address is missing. Showing the list in the GUI is part of D-010 and the optional client panel.
 
-## Closed
+**Decided by**: the user, 2026-12-12.
 
 ### D-001. Plain ESM JavaScript with no build step
 
