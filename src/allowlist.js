@@ -22,18 +22,24 @@ export class AllowRuleError extends Error {
  */
 
 /**
- * One parsed allowlist entry. An IPv4-mapped IPv6 entry is normalised to the
- * IPv4 address it carries, so it compares in the same family as a normalised
- * remote address.
+ * One parsed allowlist entry. An IPv4-mapped IPv6 entry whose prefix covers
+ * the whole mapped tail is normalised to the IPv4 address it carries, so it
+ * belongs to the IPv4 rules and can never match a genuine IPv6 remote. An
+ * entry with a shorter prefix also covers ordinary IPv6 space, so it stays in
+ * the IPv6 family and cannot match a normalised IPv4 remote.
  *
  * @typedef {object} AllowRule
  * @property {string} address Literal address, without a CIDR suffix.
- * @property {AddressFamily} family Address family used by `net.BlockList`.
+ * @property {AddressFamily} family Address family whose rules this entry joins.
  * @property {number} prefix Prefix length in bits for that family.
  */
 
 /**
  * Decides whether a socket remote address is inside one listener's allowlist.
+ * Rules are kept per family and never cross it: an IPv4 rule, including a
+ * normalised IPv4-mapped rule, checks only an IPv4 remote, and an IPv6 rule
+ * checks only a non-mapped IPv6 remote. A broad IPv6 rule such as `::/0`
+ * therefore cannot allow an IPv4 client.
  *
  * @typedef {object} AllowGuard
  * @property {(remoteAddress: string | null | undefined) => boolean} allows
@@ -60,7 +66,8 @@ const ALLOW_ALL = Object.freeze({ allows: () => true })
  * Parse one allowlist entry. An entry is an IPv4 or IPv6 literal, or a CIDR in
  * one of those families, with no hostname and no zone suffix. An IPv4-mapped
  * IPv6 entry is normalised to IPv4 when its prefix covers the mapped tail, so
- * a mapped remote address lands in the same family.
+ * it can match an IPv4 remote, which is itself normalised when it arrives. A
+ * shorter prefix stays in the IPv6 family.
  *
  * @param {unknown} value Raw entry from the configuration.
  * @returns {AllowRule}
@@ -101,8 +108,12 @@ export function parseAllowRule(value) {
 
 /**
  * Build the guard for one listener. An undefined list allows every address;
- * any configured list is compiled into a `net.BlockList`, and a missing or
- * malformed remote address is then denied.
+ * any configured list is compiled into one `net.BlockList` per family, and a
+ * missing or malformed remote address is then denied.
+ *
+ * Separate lists are essential: a single list containing an IPv6 subnet makes
+ * `check(address, 'ipv4')` map the IPv4 address back into IPv6 space, so a
+ * broad IPv6 rule such as `::/0` would otherwise allow every IPv4 client.
  *
  * @param {readonly string[] | undefined} allow Validated entries, or undefined
  *   when the listener allows every address.
@@ -114,10 +125,15 @@ export function createAllowGuard(allow) {
   if (allow === undefined) return ALLOW_ALL
   if (!Array.isArray(allow)) throw new AllowRuleError('must be an array of addresses and CIDRs')
 
-  const block = new BlockList()
+  const ipv4 = new BlockList()
+  const ipv6 = new BlockList()
   for (const entry of allow) {
     const rule = parseAllowRule(entry)
-    block.addSubnet(rule.address, rule.prefix, rule.family)
+    if (rule.family === 'ipv4') {
+      ipv4.addSubnet(rule.address, rule.prefix, 'ipv4')
+    } else {
+      ipv6.addSubnet(rule.address, rule.prefix, 'ipv6')
+    }
   }
 
   return {
@@ -129,7 +145,10 @@ export function createAllowGuard(allow) {
       if (family === 0) return false
 
       try {
-        return block.check(address, family === 4 ? 'ipv4' : 'ipv6')
+        // A normalised mapped remote is IPv4 here, so it can only ever match
+        // the IPv4 rules; every rule in the IPv6 list is non-mapped.
+        if (family === 4) return ipv4.check(address, 'ipv4')
+        return ipv6.check(address, 'ipv6')
       } catch {
         // A malformed address that slipped past the parser is denied.
         return false

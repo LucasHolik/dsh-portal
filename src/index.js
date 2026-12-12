@@ -99,6 +99,11 @@ export function apply(ctx, config, tuning = {}) {
     allowGuards.set(listener, createAllowGuard(listener.allow))
   }
 
+  // A denied upgrade socket leaves the HTTP server's connection tracking, so
+  // `server.closeAllConnections()` cannot reach it. The tracker holds those
+  // sockets until they close and destroys any that are still live on disposal.
+  const deniedUpgrades = createDeniedSocketTracker()
+
   ctx.effect(() => {
     const supervisor = createListenerSupervisor({
       listeners,
@@ -110,14 +115,16 @@ export function apply(ctx, config, tuning = {}) {
           listener,
           tlsMaterial.get(listener),
           guardHttpHandler(proxyHandler, allowGuards.get(listener)),
-          guardUpgradeHandler(upgrade.handler, allowGuards.get(listener)),
+          guardUpgradeHandler(upgrade.handler, allowGuards.get(listener), deniedUpgrades),
         ),
     })
 
     return () => {
       // Upgraded sockets are no longer tracked by the HTTP server, so the
-      // relay must release them before the listeners close.
+      // relay and the denial tracker must release them before the listeners
+      // close.
       upgrade.close()
+      deniedUpgrades.close()
       supervisor.close()
     }
   }, 'dsh-portal.listeners')
@@ -242,18 +249,21 @@ function guardHttpHandler(handler, guard) {
 /**
  * Wrap the upgrade relay so a handshake outside the listener's allowlist gets a
  * raw `403` and the socket closes, without dialling the origin or leaving an
- * unhandled error behind (B-004, E-021).
+ * unhandled error behind (B-004, E-021). The denied socket is tracked so
+ * disposal can destroy it even when the peer keeps its end open.
  *
  * @param {UpgradeHandler} handler
  * @param {import('./allowlist.js').AllowGuard} guard
+ * @param {DeniedSocketTracker} denied
  * @returns {UpgradeHandler}
  */
-function guardUpgradeHandler(handler, guard) {
+function guardUpgradeHandler(handler, guard, denied) {
   return function guardedUpgrade(request, socket, head) {
     if (guard.allows(socket.remoteAddress)) {
       handler(request, socket, head)
       return
     }
+    denied.watch(socket)
     denyUpgrade(socket)
   }
 }
@@ -289,9 +299,12 @@ function denyHttp(request, response) {
 }
 
 /**
- * Answer a denied upgrade with a raw `403` and close the socket. Node removes
+ * Answer a denied upgrade with a raw `403` and release the socket. Node removes
  * its own socket error listener when it emits `upgrade`, so one is kept until
- * the socket closes: a reset after this refusal must never exit the Host.
+ * the socket closes: a reset after this refusal must never exit the Host. The
+ * refusal is flushed and then the socket is destroyed, because an upgraded
+ * socket is no longer tracked by the HTTP server and a peer that keeps its end
+ * open would otherwise hold a server-side handle until it chooses to leave.
  *
  * @param {import('node:stream').Duplex} socket
  */
@@ -310,7 +323,10 @@ function denyUpgrade(socket) {
     '\r\n'
 
   try {
-    socket.end(`${head}${DENIED_BODY}`)
+    // The callback runs once the refusal has been flushed, so destroying here
+    // cannot truncate it. A client that never closes its own end still gets a
+    // finished response and a closed connection.
+    socket.end(`${head}${DENIED_BODY}`, () => destroyQuietly(socket))
   } catch {
     destroyQuietly(socket)
   }
@@ -437,6 +453,39 @@ function describeError(error) {
  * reset cannot become an unhandled event.
  */
 function absorbError() {}
+
+/**
+ * Keeps every socket a denial has answered until it closes, so disposal can
+ * destroy any that a peer is holding half-open. `server.closeAllConnections()`
+ * does not reach these sockets because Node removes a socket from the HTTP
+ * server's tracking when it emits `upgrade`.
+ *
+ * @typedef {object} DeniedSocketTracker
+ * @property {(socket: import('node:stream').Duplex) => void} watch Starts
+ *   tracking a socket that has just been denied.
+ * @property {() => void} close Destroys every tracked socket that is still
+ *   live. Idempotent.
+ */
+
+/**
+ * @returns {DeniedSocketTracker}
+ */
+function createDeniedSocketTracker() {
+  /** @type {Set<import('node:stream').Duplex>} */
+  const sockets = new Set()
+
+  return {
+    watch(socket) {
+      if (socket.destroyed) return
+      sockets.add(socket)
+      socket.once('close', () => sockets.delete(socket))
+    },
+    close() {
+      for (const socket of sockets) destroyQuietly(socket)
+      sockets.clear()
+    },
+  }
+}
 
 /**
  * Destroy a stream without letting teardown raise an error.

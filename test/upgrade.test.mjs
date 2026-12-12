@@ -372,15 +372,15 @@ async function startProxy(t, origin, sessionOverride) {
 }
 
 /**
- * Start one listener through the plugin entry point, so the per-listener
- * allowlist guard wraps the upgrade relay exactly as it does in the Host.
+ * Start one listener through the plugin entry point and hand back its port and
+ * an idempotent disposer, so a test can dispose it while a client is still
+ * connected.
  *
- * @param {import('node:test').TestContext} t
  * @param {string} origin
  * @param {string[] | undefined} allow
- * @returns {Promise<number>}
+ * @returns {Promise<{ port: number, dispose: () => void }>}
  */
-async function startGuardedListener(t, origin, allow) {
+async function startDisposableGuardedListener(origin, allow) {
   const [port] = await freePorts(1)
 
   /** @type {{ dispose: () => void }[]} */
@@ -403,10 +403,28 @@ async function startGuardedListener(t, origin, allow) {
     allow === undefined ? { address: '127.0.0.1', port } : { address: '127.0.0.1', port, allow }
   apply(ctx, { listeners: [listener] })
 
-  t.after(() => {
-    for (const effect of effects.splice(0).reverse()) effect.dispose()
-  })
-  return port
+  return {
+    port,
+    dispose() {
+      for (const effect of effects.splice(0).reverse()) effect.dispose()
+    },
+  }
+}
+
+/**
+ * Start one listener through the plugin entry point, so the per-listener
+ * allowlist guard wraps the upgrade relay exactly as it does in the Host.
+ * Disposal is registered with the test, which must finish before it runs.
+ *
+ * @param {import('node:test').TestContext} t
+ * @param {string} origin
+ * @param {string[] | undefined} allow
+ * @returns {Promise<number>}
+ */
+async function startGuardedListener(t, origin, allow) {
+  const listener = await startDisposableGuardedListener(origin, allow)
+  t.after(listener.dispose)
+  return listener.port
 }
 
 /**
@@ -931,6 +949,46 @@ test('denies an upgrade outside the allowlist with a raw 403 and no origin hands
   assert.equal(started.state.upgrades.length, 0, 'the origin handshake was dialled')
   assert.equal(started.state.exchangeCount, 0, 'the denied handshake started a token exchange')
   await waitForNoConnections(started.server)
+})
+
+test('releases a denied half-open upgrade socket on disposal', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const started = await startOrigin(t, (request, socket) => {
+    acceptUpgrade(socket, request)
+  })
+  const { port, dispose } = await startDisposableGuardedListener(started.origin, ['127.0.0.2'])
+  t.after(dispose)
+
+  // The client keeps its own writable end open after the refusal, which is the
+  // shape that made the denial hold a server-side handle for the rest of the
+  // process. An upgraded socket is not tracked by the HTTP server, so its
+  // `closeAllConnections()` cannot release it.
+  const socket = connect({ host: '127.0.0.1', port, allowHalfOpen: true })
+  const tracked = trackBytes(socket)
+  // A reset from the destroyed server socket is expected; absorb it so it
+  // cannot become an unhandled event in the test process.
+  socket.on('error', () => {})
+  const closed = new Promise((resolve) => socket.once('close', resolve))
+  t.after(() => socket.destroy())
+  await once(socket, 'connect')
+
+  socket.write(upgradeRequest())
+  await tracked.waitFor((buffer) => buffer.includes('address not allowed'))
+  assert.equal(socket.destroyed, false, 'the half-open client should still be connected')
+
+  dispose()
+
+  // A byte written after the refusal reaches a server socket that is still
+  // open as data; a socket the plugin destroyed answers with a reset, so the
+  // half-open client closes instead of holding the peer handle open for ever.
+  socket.write(Buffer.from([0x00]))
+
+  await withTimeout(closed, 2000, 'the denied half-open upgrade socket was not destroyed')
+
+  await delay(50)
+  assert.equal(started.state.upgrades.length, 0, 'the origin handshake was dialled')
+  assert.equal(started.state.exchangeCount, 0, 'the denied handshake started a token exchange')
 })
 
 test('does not leave a client reset after a denied upgrade unhandled', {

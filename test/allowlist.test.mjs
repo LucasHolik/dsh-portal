@@ -141,11 +141,64 @@ test('normalises an IPv4-mapped remote address to IPv4', () => {
   assert.equal(guard.allows('::ffff:100.101.102.104'), false)
 })
 
-test('a mapped remote address does not match an IPv6-only rule', () => {
-  const guard = createAllowGuard(['fd7a:115c:a1e0::/48'])
+test('a mapped remote address matches an IPv4 rule but no IPv6 rule', () => {
+  const ipv4Only = createAllowGuard(['100.101.102.103'])
+  const ipv6Only = createAllowGuard(['fd7a:115c:a1e0::/48'])
 
+  assert.equal(ipv4Only.allows('::ffff:100.101.102.103'), true)
+  assert.equal(ipv6Only.allows('fd7a:115c:a1e0::1'), true)
+  assert.equal(ipv6Only.allows('::ffff:100.101.102.103'), false)
+})
+
+test('a broad IPv6 rule does not allow an IPv4 or mapped remote', () => {
+  const guard = createAllowGuard(['::/0'])
+
+  assert.equal(guard.allows('::1'), true)
+  assert.equal(guard.allows('2001:db8::1'), true)
+  assert.equal(guard.allows('127.0.0.1'), false)
+  assert.equal(guard.allows('203.0.113.9'), false)
+  assert.equal(guard.allows('::ffff:127.0.0.1'), false)
+  assert.equal(guard.allows('::ffff:203.0.113.9'), false)
+})
+
+test('a mapped-space IPv6 rule does not match a normalised IPv4 remote', () => {
+  // A /95 covers the whole mapped IPv4 tail and part of the surrounding IPv6
+  // space, so it stays an IPv6 rule and can never reach a normalised IPv4
+  // client.
+  const guard = createAllowGuard(['::ffff:0:0/95'])
+
+  assert.equal(guard.allows('::fffe:1:2'), true)
+  assert.equal(guard.allows('127.0.0.1'), false)
+  assert.equal(guard.allows('::ffff:127.0.0.1'), false)
+})
+
+test('a mapped rule with a shorter prefix does not match an IPv4 remote', () => {
+  const guard = createAllowGuard(['::ffff:0:0/80'])
+
+  // The rule covers ordinary IPv6 addresses, including compressed ones, but
+  // it stays in the IPv6 family and cannot reach a normalised IPv4 client.
+  assert.equal(guard.allows('::1'), true)
+  assert.equal(guard.allows('127.0.0.1'), false)
+  assert.equal(guard.allows('::ffff:127.0.0.1'), false)
+})
+
+test('a broad IPv4 rule does not allow a genuine IPv6 remote', () => {
+  const guard = createAllowGuard(['0.0.0.0/0'])
+
+  assert.equal(guard.allows('127.0.0.1'), true)
+  assert.equal(guard.allows('::ffff:127.0.0.1'), true)
+  assert.equal(guard.allows('::1'), false)
+  assert.equal(guard.allows('fd7a:115c:a1e0::1'), false)
+})
+
+test('keeps IPv4 and IPv6 rules in one configured list separate', () => {
+  const guard = createAllowGuard(['100.101.102.103', 'fd7a:115c:a1e0::/48'])
+
+  assert.equal(guard.allows('100.101.102.103'), true)
   assert.equal(guard.allows('fd7a:115c:a1e0::1'), true)
-  assert.equal(guard.allows('::ffff:100.101.102.103'), false)
+  assert.equal(guard.allows('::ffff:100.101.102.103'), true)
+  assert.equal(guard.allows('100.101.102.104'), false)
+  assert.equal(guard.allows('fd7a:115c:a1e1::1'), false)
 })
 
 test('matches a zoned IPv6 remote by its address and drops the zone', () => {

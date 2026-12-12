@@ -1023,6 +1023,20 @@ test('enforces the allowlist on the HTTP path before the origin is contacted', {
   assert.equal(state.requests.length, 1)
 })
 
+test('an IPv6-only allowlist does not admit an IPv4 loopback client', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { origin, state } = await startOrigin(t, echoHeaders)
+  const port = await startGuardedListener(t, origin, ['::/0'])
+
+  const response = await requestProxy(port, { path: '/ipv6-only' })
+
+  assert.equal(response.status, 403)
+  assert.match(response.body.toString('utf8'), /address not allowed/)
+  assert.equal(state.exchangeCount, 0)
+  assert.equal(state.requests.length, 0)
+})
+
 test('a listener without an allowlist keeps the allow-all default', {
   timeout: TEST_TIMEOUT_MS,
 }, async (t) => {
