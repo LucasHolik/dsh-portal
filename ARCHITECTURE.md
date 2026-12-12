@@ -2,7 +2,7 @@
 
 ## Current state
 
-Phase 1 (proxy core) is complete on `phase-1-proxy-core`, which awaits merge to `main`. The plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, relays WebSocket upgrades byte for byte with the same header rewriting, and validates and reads TLS material once at activation with per-file diagnostics. The GUI's RPC channel and event mux work through the proxy. Phase 2 (packaging) is next and D-005 remains open.
+Phase 1 (proxy core) is complete and merged to `main` as pull request #3. Phase 2 (packaging and installation) is planned on `phase-2-packaging` and has not started. The plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, relays WebSocket upgrades byte for byte with the same header rewriting, and validates and reads TLS material once at activation with per-file diagnostics. The GUI's RPC channel and event mux work through the proxy. Phase 2 will add the bundle, the drop-in row, Biome, the MIT license and the fixes for B-001 to B-003.
 
 ## Repository layout
 

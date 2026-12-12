@@ -2,51 +2,7 @@
 
 ## Open
 
-### D-002. Which linter?
-
-**Question**: which linter enforces the verification gate in `AGENTS.md` section 3?
-
-**Options**:
-- Biome: one dependency for lint and format, fast, small configuration.
-- ESLint plus TypeScript tooling: more plugins, heavier,
-- None for now: the gate is weaker and the placeholder script stays.
-
-**Status**: open. Related to D-003.
-
-### D-003. Which formatter?
-
-**Question**: which formatter keeps the code and documentation consistent?
-
-**Options**: Biome (shares one dependency and one configuration with D-002), Prettier (widely known, Markdown support is strong), none.
-
-**Status**: open. Related to D-002.
-
-### D-005. Drop-in row first, or bundle packaging first?
-
-**Question**: which distribution shape does Phase 1 target?
-
-**Options**:
-- Drop-in row first: fastest path to testing the proxy inside the Desktop app, no package metadata needed.
-- Bundle first: appears in the plugin manager and installs with `dsh plugin add`, but packaging work delays the proxy.
-- Both in Phase 1: more scope.
-
-**Status**: open, needs the user. The rough plan places packaging in Phase 2.
-
-### D-007. DSH compatibility policy
-
-**Question**: how should the plugin track DSH releases, given that `ctx.connection.authenticatedUrl()` is documented as the Web app's own helper rather than a third-party contract?
-
-**Options**: pin a tested minor version and refuse to start outside it; accept a range and probe the service at activation, degrading with a warning when it is missing; track `latest` with no checks.
-
-**Status**: open. A probe is planned for Phase 3.
-
-### D-008. License file and copyright holder
-
-**Question**: which license, and whose name goes in the notice?
-
-**Options**: MIT with "Lucas Holik" and the current year (conventional for a small public plugin); Apache-2.0 (patent grant, more ceremony); no license file (the repository stays unusable for others).
-
-**Status**: open, needs the user. The project was discussed as MIT.
+None. Every decision needed for Phase 2 is closed below.
 
 ## Closed
 
@@ -66,6 +22,33 @@
 
 **Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
 
+### D-002. Which linter?
+
+**Question**: which linter enforces the verification gate in `AGENTS.md` section 3?
+
+**Options**:
+- Biome: one dependency for lint and format, fast, small configuration.
+- ESLint plus TypeScript tooling: more plugins, heavier.
+- None for now: the gate is weaker and the placeholder script stays.
+
+**Choice**: Biome, as a pinned development dependency of the 2.6 line or newer.
+
+**Reason**: one tool covers the JavaScript, JSON and Markdown files in this repository, so lint and format share one configuration and one dependency. Biome 2.6 added Markdown support. The runtime dependency set stays empty (D-006); only development installs grow. The user chose Biome on 2026-12-12.
+
+**Decided by**: the user, 2026-12-12.
+
+### D-003. Which formatter?
+
+**Question**: which formatter keeps the code and documentation consistent?
+
+**Options**: Biome (shares one dependency and one configuration with D-002), Prettier (widely known, Markdown support is strong), none.
+
+**Choice**: Biome, sharing the configuration and dependency chosen in D-002.
+
+**Reason**: Biome formats JavaScript, JSON and Markdown, so code and documentation have one gate. `docs/completed_plan.md` stays outside the formatter because it is append-only. The user chose Biome on 2026-12-12.
+
+**Decided by**: the user, 2026-12-12.
+
 ### D-004. An empty configuration starts nothing
 
 **Question**: when a user installs the plugin and configures nothing, what should it do?
@@ -81,6 +64,21 @@
 
 **Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
 
+### D-005. Drop-in row first, or bundle packaging first?
+
+**Question**: which distribution shape does Phase 2 target?
+
+**Options**:
+- Drop-in row first: fastest path to testing the proxy inside the Desktop app, no package metadata needed.
+- Bundle first: appears in the plugin manager and installs with `dsh plugin add`, but packaging work delays the proxy.
+- Both: the bundle is the installable shape and the row remains a documented development path.
+
+**Choice**: both. A DSH bundle is the installable shape, installed with `dsh plugin --profile <name> add <path-or-package>`, and a drop-in loader row stays documented for development and manual use.
+
+**Reason**: the user wants the plugin available as an installable plugin and also wants the row path. Command-line installation was exercised against a throwaway bundle before this decision: `dsh plugin` links a local checkout that declares `dsh.bundle`, appends it to `dsh.profile.bundles`, and `--dump-config` shows the inserted layer. The bundle patch itself contains a loader row, so one implementation covers both shapes. The drop-in row must use `insert:`; an id-only patch targets an existing row.
+
+**Decided by**: the user, 2026-12-12.
+
 ### D-006. No runtime dependencies
 
 **Question**: may the plugin take runtime dependencies?
@@ -93,6 +91,29 @@
 
 **Decided by**: the user, by instructing implementation of `docs/plan.md` on 2026-12-11.
 
+### D-007. DSH compatibility policy
+
+**Question**: how should the plugin track DSH releases, given that `ctx.connection.authenticatedUrl()` is documented as the Web app's own helper rather than a third-party contract?
+
+**Options**: pin a tested minor version and refuse to start outside it; accept a broad range and probe the services at activation; track `latest` with no checks.
+
+**Choice**: declare a narrow tested range in `engines.dsh` for Phase 2, starting with `>=0.2.2-rc.5 <0.3.0`, and add the activation probe in Phase 3. Widen the range only after testing a newer DSH release.
+
+**Reason**: DSH is pre-1.0, and both `ctx.webServer.getOrigin()` and `ctx.connection.authenticatedUrl()` can change. `engines.dsh` makes DSH refuse an unsupported install or startup, which is an honest failure at the right moment. A probe improves the message for changed or missing services but cannot repair a changed contract. The user agreed to this policy on 2026-12-12.
+
+**Decided by**: the user, 2026-12-12.
+
+### D-008. License file and copyright holder
+
+**Question**: which license, and whose name goes in the notice?
+
+**Options**: MIT with "Lucas Holik" and the current year; Apache-2.0; no license file.
+
+**Choice**: MIT, copyright "Lucas Holik", 2026.
+
+**Reason**: the project was discussed as MIT from the start, it is conventional for a small public plugin, and it keeps the repository usable by others. The user confirmed MIT on 2026-12-12.
+
+**Decided by**: the user, 2026-12-12.
 ### D-009. Who may merge pull requests?
 
 **Question**: may the overseer merge a pull request without asking the user?
@@ -108,3 +129,4 @@
 **Reason**: the user wants to review changes before they reach the default branch.
 
 **Decided by**: the user, 2026-12-11.
+
