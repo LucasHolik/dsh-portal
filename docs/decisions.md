@@ -2,7 +2,53 @@
 
 ## Open
 
-None. Every decision needed for Phase 2 is closed below.
+### D-010. How should listener state be reported?
+
+**Question**: how should the plugin report whether each listener is starting, listening, retrying or failed?
+
+**Context**: Phase 3 adds retry, so a user needs to know why a listener is not up. The plugin has no status surface today; logs are the only output. The Host exposes the tools service, while the plugin manager card is static and cannot show live state. A client panel would need a client bundle, a Web UI slot and a UI review.
+
+**Options**:
+
+- Structured log lines only: smallest, no new Host service, but not queryable and easy to miss.
+- Read-only DSH tool `dsh_portal_status`: queryable by the agent, works even when a listener is retrying or failed, no client bundle; adds the tools service to `inject` and a raw JSON Schema tool definition.
+- Web UI status panel: richest, but needs a client manifest, module, slot and UI review, which is larger than Phase 3.
+
+**Recommendation**: the read-only tool, alongside the structured logs. It gives the agent a direct way to diagnose a failed or retrying listener without a client bundle.
+
+**Why it needs a decision**: it changes the plugin's `inject` to require the tools service and adds a model-facing tool, which is a user-visible surface.
+
+### D-011. What retry policy should a listener that cannot bind use?
+
+**Question**: when a listener cannot bind, how often and for how long should it retry?
+
+**Context**: a tailnet address may not be up when the Host starts, and a port may be held temporarily. The Host must stay up, and disposal must cancel any retry. The plugin has no retry today.
+
+**Options**:
+
+- Indefinite exponential back-off, base 1 s, cap 30 s, reset on success, retrying `EADDRINUSE`, `EADDRNOTAVAIL`, `ENETDOWN`, `ENETUNREACH` and `EACCES`; other errors fail that listener only.
+- A finite number of attempts, then failed: less log noise, but a tailnet that comes up later needs a Host restart.
+- A fixed interval indefinitely: simplest, but no back-off and more log noise.
+
+**Recommendation**: indefinite exponential back-off with the cap, because the common failure is an address that is not up yet and the status surface makes a permanent failure visible. The delay schedule stays internal and is injectable for tests.
+
+**Why it needs a decision**: unlimited retries are a deliberate trade-off against a permanently bad configuration.
+
+### D-012. What shape should the optional source-address allowlist take?
+
+**Question**: how should a listener restrict which client addresses may reach it?
+
+**Context**: a listener facing the tailnet or LAN trusts every client that can reach it; the listener is the security boundary. Different listeners have different trust, for example loopback versus a tailnet address. Node's `net.BlockList` handles CIDRs without a dependency.
+
+**Options**:
+
+- A per-listener `allow` array of IPv4 or IPv6 literals and CIDRs; omitted means allow all; an empty array is a configuration error.
+- A global allowlist for every listener: simpler, but a loopback listener and a tailnet listener need different rules.
+- Exact IP literals only: simpler, but unwieldy for a tailnet range.
+
+**Recommendation**: the per-listener CIDR list, checked against the socket remote address, never a forwarding header. An allowlist that is configured fails closed when the remote address is missing.
+
+**Why it needs a decision**: it adds a security-sensitive configuration field and defines the default trust model.
 
 ## Closed
 
