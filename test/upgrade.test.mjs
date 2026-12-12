@@ -16,9 +16,7 @@ const TOKEN = 'known-test-token-4f8c2'
 const COOKIE_NAME = 'dsh_portal_session'
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const CLIENT_KEY = 'dGhlIHNhbXBsZSBub25jZQ=='
-const CLIENT_ACCEPT = createHash('sha1')
-  .update(`${CLIENT_KEY}${WEBSOCKET_GUID}`)
-  .digest('base64')
+const CLIENT_ACCEPT = createHash('sha1').update(`${CLIENT_KEY}${WEBSOCKET_GUID}`).digest('base64')
 
 /**
  * @typedef {object} UpgradeRecord
@@ -458,9 +456,13 @@ async function freePorts(count) {
   }
 }
 
-test('completes an upgrade with 101, rewrites the handshake and injects the owner cookie', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('completes an upgrade with 101, rewrites the handshake and injects the owner cookie', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const started = await startOrigin(t, (request, socket) => {
-    acceptUpgrade(socket, request, { headers: { 'sec-websocket-extensions': 'permessage-deflate' } })
+    acceptUpgrade(socket, request, {
+      headers: { 'sec-websocket-extensions': 'permessage-deflate' },
+    })
   })
   const proxy = await startProxy(t, started.origin)
 
@@ -511,7 +513,9 @@ test('completes an upgrade with 101, rewrites the handshake and injects the owne
   }
 })
 
-test('relays frames in both directions without parsing them', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('relays frames in both directions without parsing them', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const outgoing = serverFrame('hello-from-origin')
   const incoming = clientFrame('hello-from-client')
   const originSawFrame = deferred()
@@ -534,11 +538,7 @@ test('relays frames in both directions without parsing them', { timeout: TEST_TI
       'the client did not receive the origin frame',
     )
     client.socket.write(incoming)
-    await withTimeout(
-      originSawFrame.promise,
-      5000,
-      'the origin did not receive the client frame',
-    )
+    await withTimeout(originSawFrame.promise, 5000, 'the origin did not receive the client frame')
     assert.ok(client.tracked.bytes.includes(outgoing))
   } finally {
     client.socket.destroy()
@@ -546,7 +546,9 @@ test('relays frames in both directions without parsing them', { timeout: TEST_TI
   }
 })
 
-test('passes bytes that arrive with the handshake in both directions', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('passes bytes that arrive with the handshake in both directions', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const outgoing = serverFrame('origin-head-frame')
   const incoming = clientFrame('client-head-frame')
   const originSawFrame = deferred()
@@ -620,7 +622,9 @@ test('tears both sockets down when the origin closes', { timeout: TEST_TIMEOUT_M
   await assertTornDownExactlyOnce(started, proxy)
 })
 
-test('tears both sockets down when the origin resets the connection', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('tears both sockets down when the origin resets the connection', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const originReset = deferred()
   const started = await startOrigin(t, (request, socket) => {
     socket.on('data', () => {
@@ -642,7 +646,9 @@ test('tears both sockets down when the origin resets the connection', { timeout:
   await assertTornDownExactlyOnce(started, proxy)
 })
 
-test('tears both sockets down when the client resets the connection', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('tears both sockets down when the client resets the connection', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const originClosed = deferred()
   const started = await startOrigin(t, (request, socket) => {
     socket.once('close', () => originClosed.resolve())
@@ -660,7 +666,9 @@ test('tears both sockets down when the client resets the connection', { timeout:
   await assertTornDownExactlyOnce(started, proxy)
 })
 
-test('passes a refused handshake back to the client and closes the socket', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('passes a refused handshake back to the client and closes the socket', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const started = await startOrigin(t, (_request, socket) => {
     writeRawResponse(
       socket,
@@ -684,15 +692,11 @@ test('passes a refused handshake back to the client and closes the socket', { ti
   await waitForNoConnections(started.server)
 })
 
-test('does not leave a client reset after a refused handshake unhandled', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('does not leave a client reset after a refused handshake unhandled', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const started = await startOrigin(t, (_request, socket) => {
-    writeRawResponse(
-      socket,
-      404,
-      'Not Found',
-      { 'content-type': 'text/plain' },
-      'not found',
-    )
+    writeRawResponse(socket, 404, 'Not Found', { 'content-type': 'text/plain' }, 'not found')
   })
   const proxy = await startProxy(t, started.origin)
 
@@ -735,7 +739,9 @@ test('answers 502 when the origin is unreachable', { timeout: TEST_TIMEOUT_MS },
   await waitForNoConnections(proxy.server)
 })
 
-test('does not leave a client reset after a dial failure unhandled', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('does not leave a client reset after a dial failure unhandled', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const started = await startOrigin(t, (request, socket) => {
     acceptUpgrade(socket, request)
   })
@@ -758,7 +764,9 @@ test('does not leave a client reset after a dial failure unhandled', { timeout: 
   assert.equal(proxy.stats.clientCloses, 1)
 })
 
-test('never dials the origin when the client half-closes while the session is pending', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('never dials the origin when the client half-closes while the session is pending', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const authorizeStarted = deferred()
   const releaseAuthorize = deferred()
   const session = {
@@ -797,7 +805,9 @@ test('never dials the origin when the client half-closes while the session is pe
   assert.equal(proxy.stats.clientCloses, 1)
 })
 
-test('releases the origin socket when the client aborts during the dial', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('releases the origin socket when the client aborts during the dial', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const originSawHandshake = deferred()
   const originClosed = deferred()
   const started = await startOrigin(t, (request, socket) => {

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="A phone and a laptop reach the DeepSeek Harness Web GUI through a gateway on a private network">
+  <rect width="640" height="300" rx="20" fill="#f3f5f9"/>
+  <rect x="64" y="84" width="104" height="150" rx="16" fill="#ffffff" stroke="#b7c3d2" stroke-width="2"/>
+  <rect x="76" y="98" width="80" height="122" rx="8" fill="#e7edf5"/>
+  <rect x="88" y="108" width="56" height="8" rx="4" fill="#247bbf"/>
+  <rect x="88" y="126" width="48" height="6" rx="3" fill="#c3ccd8"/>
+  <rect x="88" y="138" width="38" height="6" rx="3" fill="#c3ccd8"/>
+  <rect x="88" y="154" width="56" height="34" rx="6" fill="#d6dde7"/>
+  <circle cx="116" cy="206" r="4" fill="#b7c3d2"/>
+  <path d="M176 160h84" fill="none" stroke="#7b8b9f" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 11"/>
+  <path d="M294 160h84" fill="none" stroke="#7b8b9f" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 11"/>
+  <path fill="#247bbf" d="M270 240V156a50 50 0 0 1 100 0v84h-18v-84a32 32 0 0 0-64 0v84Z"/>
+  <rect x="420" y="82" width="172" height="130" rx="10" fill="#ffffff" stroke="#b7c3d2" stroke-width="2"/>
+  <rect x="430" y="92" width="152" height="110" rx="6" fill="#e7edf5"/>
+  <rect x="430" y="92" width="152" height="22" rx="6" fill="#d6dde7"/>
+  <circle cx="444" cy="103" r="3" fill="#b7c3d2"/>
+  <circle cx="454" cy="103" r="3" fill="#b7c3d2"/>
+  <circle cx="464" cy="103" r="3" fill="#b7c3d2"/>
+  <rect x="442" y="126" width="64" height="8" rx="4" fill="#247bbf"/>
+  <rect x="442" y="144" width="52" height="6" rx="3" fill="#c3ccd8"/>
+  <rect x="442" y="156" width="42" height="6" rx="3" fill="#c3ccd8"/>
+  <rect x="442" y="172" width="124" height="18" rx="5" fill="#d6dde7"/>
+  <path d="M404 212h204l-14 16H418Z" fill="#c3ccd8"/>
+</svg>

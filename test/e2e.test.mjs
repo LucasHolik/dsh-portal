@@ -234,7 +234,11 @@ async function callRpc(port, endpoint, args) {
     assert.fail(`POST /api/${endpoint} did not return JSON`)
   }
 
-  assert.equal(envelope.type, 'server-response', `POST /api/${endpoint} returned the wrong envelope`)
+  assert.equal(
+    envelope.type,
+    'server-response',
+    `POST /api/${endpoint} returned the wrong envelope`,
+  )
   assert.equal(envelope.rpcId, rpcId, `POST /api/${endpoint} returned the wrong rpcId`)
   assert.equal(
     envelope.result?.ok,
@@ -401,7 +405,7 @@ function createFrameReader(socket, initial) {
 
       if (buffer.length < offset + length) return
 
-      let payload = Buffer.from(buffer.subarray(offset, offset + length))
+      const payload = Buffer.from(buffer.subarray(offset, offset + length))
       if (mask !== undefined) {
         for (let index = 0; index < payload.length; index += 1) {
           payload[index] ^= mask[index % 4]
@@ -585,9 +589,9 @@ async function exerciseMux(port) {
         assert.fail(`the $events stream failed with ${message.error?.code ?? 'an unknown error'}`)
       }
       if (
-        message.type === 'item'
-        && message.streamId === 'events'
-        && message.value?.type === 'ready'
+        message.type === 'item' &&
+        message.streamId === 'events' &&
+        message.value?.type === 'ready'
       ) {
         assert.equal(typeof message.value.clientId, 'string')
         ready = true
@@ -626,54 +630,52 @@ async function exerciseMux(port) {
   }
 }
 
-test(
-  'proxies the real DSH web GUI, unary RPC and event mux',
-  { timeout: TEST_TIMEOUT_MS },
-  async (t) => {
-    if (SKIP_REASON !== null) {
-      t.diagnostic(SKIP_REASON)
-      t.skip(SKIP_REASON)
-      return
-    }
+test('proxies the real DSH web GUI, unary RPC and event mux', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  if (SKIP_REASON !== null) {
+    t.diagnostic(SKIP_REASON)
+    t.skip(SKIP_REASON)
+    return
+  }
 
-    const origin = parseOrigin()
-    const port = await freePort()
-    const ctx = createFakeContext(origin, token)
+  const origin = parseOrigin()
+  const port = await freePort()
+  const ctx = createFakeContext(origin, token)
 
-    apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
-    t.after(() => {
-      for (const effect of ctx.effects.splice(0).reverse()) effect.dispose()
-    })
+  apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
+  t.after(() => {
+    for (const effect of ctx.effects.splice(0).reverse()) effect.dispose()
+  })
 
-    await t.test('serves the GUI index through the proxy', async () => {
-      const response = await requestDuringStartup(port, { path: '/' })
+  await t.test('serves the GUI index through the proxy', async () => {
+    const response = await requestDuringStartup(port, { path: '/' })
 
-      assert.equal(response.status, 200, 'the GUI index did not load through the proxy')
-      assert.match(String(response.headers['content-type']), /text\/html/i)
+    assert.equal(response.status, 200, 'the GUI index did not load through the proxy')
+    assert.match(String(response.headers['content-type']), /text\/html/i)
 
-      const html = response.body.toString('utf8')
-      // Use includes with a fixed message so a failure never prints the index,
-      // and the promise that no cookie or token is echoed does not depend on
-      // what the Host happens to put in its HTML.
-      assert.ok(html.includes('<div id="root"'), 'the served HTML has no GUI root element')
-      assert.ok(html.includes('__DSH_BOOT__'), 'the served HTML has no DSH boot marker')
-    })
+    const html = response.body.toString('utf8')
+    // Use includes with a fixed message so a failure never prints the index,
+    // and the promise that no cookie or token is echoed does not depend on
+    // what the Host happens to put in its HTML.
+    assert.ok(html.includes('<div id="root"'), 'the served HTML has no GUI root element')
+    assert.ok(html.includes('__DSH_BOOT__'), 'the served HTML has no DSH boot marker')
+  })
 
-    await t.test('opens and confirms a session through the unary RPC channel', async () => {
-      const created = await callRpc(port, 'session/create', { request: {} })
-      assert.equal(typeof created.sessionId, 'string', 'session/create returned no session id')
-      assert.ok(created.sessionId.length > 0, 'session/create returned an empty session id')
+  await t.test('opens and confirms a session through the unary RPC channel', async () => {
+    const created = await callRpc(port, 'session/create', { request: {} })
+    assert.equal(typeof created.sessionId, 'string', 'session/create returned no session id')
+    assert.ok(created.sessionId.length > 0, 'session/create returned an empty session id')
 
-      const listed = await callRpc(port, 'session/list', { _request: {} })
-      assert.ok(Array.isArray(listed.items), 'session/list returned no items array')
-      assert.ok(
-        listed.items.some((item) => item.sessionId === created.sessionId),
-        'session/list did not confirm the session created over RPC',
-      )
-    })
+    const listed = await callRpc(port, 'session/list', { _request: {} })
+    assert.ok(Array.isArray(listed.items), 'session/list returned no items array')
+    assert.ok(
+      listed.items.some((item) => item.sessionId === created.sessionId),
+      'session/list did not confirm the session created over RPC',
+    )
+  })
 
-    await t.test('keeps the RPC channel and event stream connected over the mux', async () => {
-      await exerciseMux(port)
-    })
-  },
-)
+  await t.test('keeps the RPC channel and event stream connected over the mux', async () => {
+    await exerciseMux(port)
+  })
+})

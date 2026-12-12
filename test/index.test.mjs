@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { ConfigError } from '../src/config.js'
 import { apply } from '../src/index.js'
 
 const certFile = fileURLToPath(new URL('./fixtures/test-only-cert.pem', import.meta.url))
@@ -276,6 +277,21 @@ test('rejects an invalid configuration before registering an effect', () => {
     (error) => {
       assert.equal(error.field, 'listeners[0].address')
       assert.match(error.message, /wildcard/)
+      return true
+    },
+  )
+  assert.deepEqual(ctx.effects, [])
+})
+
+test('rejects a NUL byte in an IPv6 zone before registering an effect', () => {
+  const ctx = createFakeContext()
+
+  assert.throws(
+    () => apply(ctx, { listeners: [{ address: 'fe80::1%\u0000', port: 3088 }] }),
+    (error) => {
+      assert.ok(error instanceof ConfigError)
+      assert.equal(error.field, 'listeners[0].address')
+      assert.match(error.message, /NUL/)
       return true
     },
   )

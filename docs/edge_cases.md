@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 1 is complete; entries marked for later phases remain open.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 2 is complete; entries marked for later phases remain open.
 
 ## Listener
 
@@ -58,7 +58,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected with an error naming the field.
 
-**Status**: not handled (B-001).
+**Status**: handled by `rejects a NUL byte in an IPv6 zone suffix` in `test/config.test.mjs` and `rejects a NUL byte in an IPv6 zone before registering an effect` in `test/index.test.mjs` (Phase 2, Part 3). The zone check refuses the NUL byte before any listener is registered, so activation fails with a `ConfigError` naming the address field.
 
 ## Authentication
 
@@ -142,7 +142,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the header is dropped like the other hop-by-hop headers.
 
-**Status**: not handled (B-003).
+**Status**: handled by `drops the de facto Proxy-Connection header on the HTTP request path` in `test/proxy.test.mjs` (Phase 2, Part 3). The header is in the shared hop-by-hop set, so both the HTTP proxy and the upgrade relay drop it.
 
 ### E-019. The client disconnects during the cookie bootstrap or 401 refresh
 

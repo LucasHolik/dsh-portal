@@ -41,13 +41,14 @@ Sessions end, contexts get compacted and containers get reclaimed, so work must 
 
 - **Every feature must have tests.** A part is not done until its tests exist and pass.
 - **Existing tests are a contract.** Never edit, weaken, skip or delete merged tests unless intentionally changing past behaviour, which must be stated in `docs/plan.md` and approved by the user first. If an existing test fails during implementation, fix the code, not the test (or stop and report if you believe the test is wrong).
-- **Bug fixes**: Write a failing test that reproduces the bug *first*, confirm it fails, then implement the fix.
+- **Bug fixes**: Write a failing test that reproduces the bug _first_, confirm it fails, then implement the fix.
 - **Verification gates**: Before any part is done, run the full test suite, linter, formatter and type checks locally (do not trigger CI; add `[skip ci]` to commit messages if CI exists).
 - **Keep tool outputs quiet**: Use quiet/terse flags from section 10 (e.g. `pytest -q --tb=short`) so passing runs do not flood context. If any test or build command outputs more than 50 lines, redirect it to a temporary log file and inspect only the failure summary (`tail -n 50`).
 
 ### Test platforms
 
 The user's machines are:
+
 - **MacBook Pro, M5** (macOS, Apple Silicon, GPU via Metal/MPS).
 - **Windows 11 PC**: Ryzen 7 5800X, 32 GB RAM, RTX 4080 with 16 GB VRAM (GPU via CUDA).
 - Agents may also run in a Linux cloud container with no GPU.
@@ -65,14 +66,14 @@ For every part in `docs/plan.md`:
    - Non-obvious decisions made.
    - Any bugs or edge cases discovered.
    - Where tests were run (e.g. "macOS, local").
-   *(Do not summarise the code diff; `git diff` shows what changed.)*
+     _(Do not summarise the code diff; `git diff` shows what changed.)_
 3. **Brief a fresh reviewer.** Give it **only** the part heading in `docs/plan.md` and the implementer's terse report. Instruct it to run `git diff` directly and verify:
    - Acceptance criteria are met and nothing outside scope was changed.
    - Meaningful tests exist and pass, alongside linting, formatting and type checks.
    - No existing test was altered without approval in `docs/plan.md`.
    - Platform/hardware skip rules (section 3), deep-module design (section 2), `docs/edge_cases.md` items, and secret hygiene (section 7) are respected.
    - Any new dependency is closed in `docs/decisions.md`.
-   **Reviewer output rule**: If everything passes, respond with **only** `APPROVED` (plus 1-line notes for any newly spotted edge cases/bugs). Otherwise respond with `CHANGES REQUIRED` and a concise bullet list of issues.
+     **Reviewer output rule**: If everything passes, respond with **only** `APPROVED` (plus 1-line notes for any newly spotted edge cases/bugs). Otherwise respond with `CHANGES REQUIRED` and a concise bullet list of issues.
 4. **If changes are required**, send a fresh implementer (upgraded to the main agent's model tier where tiered routing applies) with the reviewer's bullet list and repeat steps 2 to 3.
 5. **Maximum three implementation attempts total.** If the third attempt is rejected, stop, do not merge, and report to the user.
 6. **On approval**, the overseer updates `ARCHITECTURE.md`, `docs/decisions.md`, `docs/bugs.md`, `docs/edge_cases.md` and `user-scripts/` if needed, ticks the part off in `docs/plan.md`, commits, pushes, and moves to the next part (respecting the 3-part session cap in section 0).
@@ -81,17 +82,17 @@ For every part in `docs/plan.md`:
 
 Only four docs live in the repository root: `README.md`, `AGENTS.md`, `CLAUDE.md` and `ARCHITECTURE.md`. All other planning files live in `docs/`. When creating or updating any of these files, read `docs/TEMPLATES.md` first to follow the exact structure.
 
-| File | Purpose | Who edits it |
-|---|---|---|
-| `README.md` | What the project is, as it stands now | Overseer, when user-facing behaviour changes |
-| `docs/rough_plan.md` | The grand plan: end goal and phases | Overseer, with user agreement on scope changes |
-| `docs/plan.md` | Detailed plan for the **current phase only** | Overseer |
-| `docs/completed_plan.md` | Condensed record of finished phases | Overseer (append only) |
-| `ARCHITECTURE.md` | Map of the codebase as it is now | Overseer, after each approved part |
-| `docs/decisions.md` | Open and closed design/code decisions | Overseer; non-obvious ones closed by user |
-| `docs/bugs.md` | Known bugs, open and fixed | Overseer, whenever found or fixed |
-| `docs/edge_cases.md` | Known edge cases and handling status | Overseer, whenever found or handled |
-| `user-scripts/` | `.sh` / `.bat` scripts for user commands | Overseer, kept current with build/run/test steps |
+| File                     | Purpose                                      | Who edits it                                     |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------ |
+| `README.md`              | What the project is, as it stands now        | Overseer, when user-facing behaviour changes     |
+| `docs/rough_plan.md`     | The grand plan: end goal and phases          | Overseer, with user agreement on scope changes   |
+| `docs/plan.md`           | Detailed plan for the **current phase only** | Overseer                                         |
+| `docs/completed_plan.md` | Condensed record of finished phases          | Overseer (append only)                           |
+| `ARCHITECTURE.md`        | Map of the codebase as it is now             | Overseer, after each approved part               |
+| `docs/decisions.md`      | Open and closed design/code decisions        | Overseer; non-obvious ones closed by user        |
+| `docs/bugs.md`           | Known bugs, open and fixed                   | Overseer, whenever found or fixed                |
+| `docs/edge_cases.md`     | Known edge cases and handling status         | Overseer, whenever found or handled              |
+| `user-scripts/`          | `.sh` / `.bat` scripts for user commands     | Overseer, kept current with build/run/test steps |
 
 ## 6. Phase lifecycle
 
@@ -133,13 +134,13 @@ End every part, phase or session with this exact shape (keep it brief; point to 
 ## 10. Project specifics
 
 - **What it is**: A DeepSeek Harness Host plugin that serves the already-running Web GUI through a listener on a private network without a browser token, optionally terminating TLS itself.
-- **Language and framework**: TypeScript on Node.js 24 or newer, packaged as a DeepSeek Harness Cordis Host plugin. The client is the existing DSH Web GUI in a browser. The language and build choice is still open as D-001.
+- **Language and framework**: Plain ESM JavaScript on Node.js 24 or newer, packaged as a DeepSeek Harness Cordis Host plugin with no build step (D-001). The client is the existing DSH Web GUI in a browser.
 - **Target platforms**: macOS, Windows and Linux for the Host process. Clients are browsers on phones and other computers on the same private network.
 - **Install dependencies**: `npm install` (`user-scripts/install.sh`, `user-scripts/install.bat`).
 - **Run tests (quiet)**: `npm test` (`user-scripts/test.sh`, `user-scripts/test.bat`).
 - **Run slow or hardware-specific tests**: none yet. Any suite that needs a real DSH Host or a live Tailscale network must skip with a clear reason.
-- **Lint and format**: not configured yet (D-002, D-003). `npm run lint` and `npm run format` are placeholders that state the gap.
-- **Type check**: not configured yet (D-001). `npm run typecheck` is a placeholder.
-- **Build or run**: no runtime code yet. `npm run build` is a placeholder; `user-scripts/run.sh` runs `npm run dev`, which will start a local DSH profile with the plugin once the entry point exists.
+- **Lint and format**: Biome 2.6, pinned as the only development dependency (D-002, D-003). `npm run lint` runs `biome check .`, `npm run format:check` reports differences without writing, and `npm run format` rewrites JavaScript, JSON and Markdown, including the root Markdown files. `docs/completed_plan.md` is excluded because it is append-only, and `package-lock.json` is owned by npm and never processed by Biome.
+- **Type check**: not configured yet. `npm run typecheck` is a placeholder; adding a checker needs a new decision.
+- **Build or run**: there is no build step (D-001), so `npm run build` is a placeholder. `user-scripts/run.sh` runs `npm run dev`, which is a placeholder until the bundle packaging path exists.
 - **User scripts**: `install.sh` and `install.bat` run `npm install`; `build.sh` and `build.bat` run `npm run build`; `test.sh` and `test.bat` run `npm test`; `run.sh` and `run.bat` run `npm run dev`.
 - **Anything unusual**: the plugin runs inside a DSH Host process and depends on `ctx.webServer.getOrigin()` and `ctx.connection.authenticatedUrl()`. A client that can reach a listener holds owner-level access to the machine, so the network boundary is the security control. No runtime dependencies are intended (D-006).

@@ -1,0 +1,19 @@
+![A phone and a laptop reach the DeepSeek Harness Web GUI through a gateway on a private network](preview.svg)
+
+## Functionality
+
+DSH portal serves the DeepSeek Harness Web GUI that is already running on this machine through the listeners you configure. It exchanges the Host launch token for the owner cookie once and injects that cookie on forwarded requests, so a client connects without a token in its address bar. Plain HTTP and WebSocket upgrades are proxied unchanged, which keeps the RPC channel, event streams, attachments and the rest of the live GUI working.
+
+A listener can also terminate TLS itself from a certificate and key file, so the address can be `https://` and the browser treats it as a secure origin. The pair is read once when the Host activates the plugin; rotating it needs a Host reload.
+
+## Usage
+
+Install the bundle with `dsh plugin --profile desktop add /path/to/dsh-portal`, then configure at least one listener by overriding the inserted `dsh-portal` row by id in the profile's `cordis.patch.yml`. The plugin manager shows the installed bundle and its detail page. The override replaces the whole `config`, so restate every listener you need.
+
+Each listener binds one concrete IPv4 or IPv6 address on a port, with an optional `tls` object holding `certFile` and `keyFile`. Keep a loopback listener behind `tailscale serve`, or bind a tailnet or LAN address directly. The manual `insert:` row in the profile patch remains available for development and does not appear in the plugin manager.
+
+## Limitations
+
+The installed row starts nothing until a listener is configured, by design. A listener that cannot bind logs a warning and is not retried, so a tailnet address that is not up yet needs a Host restart. There is no status surface and no source-address allowlist yet. A Host origin that serves HTTPS with a certificate Node does not trust is unsupported, because the proxy expects the default plain-HTTP loopback origin.
+
+A client that can reach a listener holds owner-level access to this machine: it can run commands, read files and change settings. Treat the listener as the security boundary, keep it on loopback or a private network, and never publish it to the internet.

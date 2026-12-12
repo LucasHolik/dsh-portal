@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 1 (proxy core) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. Packaging is Phase 2. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 2 (packaging and installation) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Phase 3 (hardening) is next. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -13,13 +13,35 @@ Open the DeepSeek Harness Web GUI that is already running on your computer from 
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
-## Intended usage
+## Installing and configuring
 
-A listener is an address, a port and an optional certificate pair. Until packaging lands in Phase 2, the plugin is loaded from a loader row that points at `src/index.js`:
+The plugin is a DSH bundle. Install it from the checkout with `dsh plugin`, naming the profile you boot:
+
+```sh
+dsh plugin --profile desktop add /path/to/dsh-portal
+```
+
+Use another profile name if you boot a different one. The install links the checkout into the profile, adds `dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<profile>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
+
+If `dsh` is not on `PATH`, call the executable by its full path. On macOS the desktop app bundles it at:
+
+```sh
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add /path/to/dsh-portal
+```
+
+You can also link it once and keep using `dsh`:
+
+```sh
+sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh
+dsh plugin --profile desktop add /path/to/dsh-portal
+```
+
+On Windows or Linux, use the full path to the installed `dsh` executable instead, or add its directory to `PATH`.
+
+The bundle inserts one row, `dsh-portal`, with `listeners: []`. It therefore starts nothing until you configure a listener (D-004). Override that row by id in the profile's own patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
 
 ```yaml
-- id: portal
-  name: ./plugins/dsh-portal/index.js
+- id: dsh-portal
   config:
     listeners:
       - address: "127.0.0.1"
@@ -31,6 +53,22 @@ A listener is an address, a port and an optional certificate pair. Until packagi
           keyFile: "/path/to/key.pem"
 ```
 
+A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
+
+For development or a manual install, insert a row that loads `src/index.js` directly. Use this instead of the bundle install, not alongside it. A relative path in an inserted row is anchored beside the patch file that contains it, so this example expects the checkout at `$DSH_HOME/profiles/<profile>/plugins/dsh-portal`; use an absolute path instead if it lives elsewhere:
+
+```yaml
+- insert:
+    - id: dsh-portal-manual
+      name: ./plugins/dsh-portal/src/index.js
+      config:
+        listeners:
+          - address: "127.0.0.1"
+            port: 3088
+```
+
+A row inserted this way has no plugin manager card: the card belongs to the bundle install. It is otherwise the same plugin and takes the same `listeners` shape.
+
 For a phone, the two usual setups are:
 
 - A loopback listener plus `tailscale serve --bg 3088`, which gives `https://<machine>.<tailnet>.ts.net` with a certificate Tailscale issues and renews.
@@ -38,11 +76,13 @@ For a phone, the two usual setups are:
 
 ## Current limitations
 
-- Packaging is Phase 2 and D-005 is still open, so there is no plugin manager card, bundle patch or install command yet.
+- The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).
+- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007), and the activation compatibility probe is still Phase 3.
 - A listener that cannot bind logs a warning and leaves the Host running; it does not retry with back-off. A tailnet address that is not up yet therefore needs a Host restart (Phase 3, E-001 and E-002).
 - There is no status surface and no source-address allowlist yet (Phase 3).
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
-- Lint, format and type check are still documented placeholders (D-001 to D-003); only the test gate runs today.
+- The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
+- The plugin manager card was checked through its installed title, description, detail document and icon resources, not in a browser, so its rendered appearance is unverified.
 
 ## Security
 
@@ -94,4 +134,12 @@ The token is a credential. Do not paste it into an issue, log, chat or commit, a
 
 ## Development
 
-Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once, then `user-scripts/test.sh` (or `npm test`). There is no build step (D-001) and no packaged dev entry point yet, so `user-scripts/build.sh` and `user-scripts/run.sh` are placeholders until Phase 2. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans, decisions and the completed phase record.
+Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once. It runs `npm install` and installs Biome 2.6, pinned exactly as the only development dependency. The test suite itself needs no dependency, no network and no Biome install:
+
+- `npm test` (or `user-scripts/test.sh`) runs the Node test runner.
+- `npm run lint` runs `biome check .`: formatting, the recommended lint rules and import sorting over `src/`, `test/`, the root Markdown files, the Markdown under `docs/` and the JSON configuration, without writing files.
+- `npm run format:check` reports formatting differences only and never writes.
+- `npm run format` rewrites JavaScript, JSON and Markdown in place, including the root Markdown files. `docs/completed_plan.md` is excluded because it is append-only, and `package-lock.json` is owned by npm and never processed by Biome.
+- `npm run typecheck` is still a placeholder: plain ESM JavaScript with JSDoc and no type checker yet (D-001).
+
+There is no build step (D-001), so `user-scripts/build.sh` stays a placeholder. `user-scripts/run.sh` runs `npm run dev`, which has no entry point because the plugin loads inside a DSH Host, through the bundle install above or the drop-in row. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans, decisions and the completed phase record.
