@@ -73,3 +73,5 @@ Verification outcome:
 - `npm run lint` passes over 28 files with the one documented `useConst` warning; `npm run format:check` is non-mutating; `npm run typecheck` remains the D-001 placeholder; `git diff --check` is clean.
 - B-001, B-002 and B-003 are fixed with their regression tests recorded in `docs/bugs.md`; `docs/edge_cases.md` marks E-016 and E-018 handled.
 - Deferred to Phase 3: bind retry, the status surface, the source-address allowlist and the DSH compatibility probe. Phase 4 remains publishing, continuous integration, the compatibility matrix and the full security guidance. The plugin manager card's visual rendering and dark-theme preview remain unverified without browser control.
+
+Post-retirement follow-up (approved by the user on 2026-12-12): `let payload` in `test/e2e.test.mjs` became `const payload`, clearing the one documented `useConst` warning. `npm run lint` is now warning-free over 28 files; all 101 tests still pass.

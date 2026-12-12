@@ -1,5 +1,9 @@
 # Phase 3 plan: hardening
 
+## Phase 2 follow-up (approved)
+
+The user approved on 2026-12-12 changing `let payload` to `const payload` in `test/e2e.test.mjs` to clear the one documented `useConst` warning. This is a test-only lint cleanup with no behaviour change. Status: done.
+
 Phase 3 is not planned yet. The next session breaks the Phase 3 scope in [rough_plan.md](rough_plan.md) into parts after comparing it with [ARCHITECTURE.md](../ARCHITECTURE.md) and the open items in [decisions.md](decisions.md), [bugs.md](bugs.md) and [edge_cases.md](edge_cases.md).
 
 Scope to break down, from [rough_plan.md](rough_plan.md):

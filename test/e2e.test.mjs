@@ -405,7 +405,7 @@ function createFrameReader(socket, initial) {
 
       if (buffer.length < offset + length) return
 
-      let payload = Buffer.from(buffer.subarray(offset, offset + length))
+      const payload = Buffer.from(buffer.subarray(offset, offset + length))
       if (mask !== undefined) {
         for (let index = 0; index < payload.length; index += 1) {
           payload[index] ^= mask[index % 4]
