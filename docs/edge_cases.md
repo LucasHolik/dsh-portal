@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Everything is `not handled` until Phase 1 lands.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 1 is complete; entries marked for later phases remain open.
 
 ## Listener
 
@@ -34,7 +34,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, matching the Host web server's own rule.
 
-**Status**: not handled (Phase 1, Part 1).
+**Status**: handled by `rejects the wildcard address in every equivalent form` and `rejects bracketed addresses, including the bracketed wildcard` in `test/config.test.mjs` (Phase 1, Part 1).
 
 ### E-005. IPv6 literal formatting
 
@@ -42,7 +42,23 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the URL form carries brackets and the rewritten `Host` header is well formed.
 
-**Status**: not handled.
+**Status**: handled by `rewrites Host with brackets for an IPv6 loopback origin` in `test/proxy.test.mjs`.
+
+### E-015. The same IPv6 literal is configured with and without a zone suffix
+
+**Situation**: two listeners name the same address on one port, for example `::1` and `::1%lo0`, or `127.0.0.1` and `::ffff:127.0.0.1%lo0`.
+
+**Expected behaviour**: duplicate detection ignores the zone and normalises the mapped form, so the configuration is rejected instead of leaving a listener unbound with `EADDRINUSE`. The trade-off is that two link-local listeners naming the same address on genuinely different interfaces are also rejected, which fails in the safe direction.
+
+**Status**: handled by `rejects an IPv6 listener whose zone differs on the same port` and `rejects a zoned v4-mapped IPv6 listener that duplicates IPv4 on the same port` in `test/config.test.mjs`.
+
+### E-016. A NUL byte appears in an IPv6 zone
+
+**Situation**: the configured zone contains a NUL byte.
+
+**Expected behaviour**: configuration is rejected with an error naming the field.
+
+**Status**: not handled (B-001).
 
 ## Authentication
 
@@ -52,15 +68,15 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: one refresh, one retry, and a clear failure if the retry also fails.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `execute refreshes once on 401 and retries with the new cookie` and `a second 401 is returned after exactly two sends and one refresh` in `test/cookie.test.mjs`, and by `refreshes once on 401 and retries a request without a body` and `passes a second 401 through after exactly one refresh` in `test/proxy.test.mjs`.
 
 ### E-007. Several requests arrive at once with a stale cookie
 
 **Situation**: concurrent requests each observe a `401`.
 
-**Expected behaviour**: a single refresh, with the others waiting for it rather than each starting a login.
+**Expected behaviour**: a single refresh, with the others waiting for it rather than each starting a login. Overlapping refreshes share one exchange; a `401` that arrives after another request's refresh has completed starts a new exchange, which is harmless but not deduplicated.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `concurrent first calls share exactly one exchange`, `refresh exchanges again and concurrent refreshes share one exchange` and `refresh joins a bootstrap that is already in flight` in `test/cookie.test.mjs`.
 
 ### E-008. The client sends its own `Cookie` header
 
@@ -68,7 +84,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the client's cookie is replaced, never merged, so only the proxy's cookie reaches the origin.
 
-**Status**: not handled (Phase 1, Part 2).
+**Status**: handled by `authorize replaces every cookie header variant and preserves the rest` in `test/cookie.test.mjs` and `forwards the owner cookie and never a client cookie` in `test/proxy.test.mjs`.
 
 ## Proxying
 
@@ -78,7 +94,15 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the origin's refusal is passed back and no socket is left open.
 
-**Status**: not handled (Phase 1, Part 4).
+**Status**: handled by `passes a refused handshake back to the client and closes the socket` and `does not leave a client reset after a refused handshake unhandled` in `test/upgrade.test.mjs`. The refusal body is buffered so it can be written with a correct `content-length`; a client FIN during that short buffered read is not observed, and the socket is released when the origin ends or the listener is disposed.
+
+### E-021. An upgrade client aborts while the handshake is still being prepared
+
+**Situation**: a client half-closes, resets or disconnects while the cookie session is resolving or while the origin is being dialled.
+
+**Expected behaviour**: no origin handshake is completed after the abort and no socket is left open.
+
+**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4).
 
 ### E-010. Server-sent events are buffered by the proxy
 
@@ -86,7 +110,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: chunks reach the client as they are produced, with no compression added at the proxy.
 
-**Status**: not handled (Phase 1, Part 3).
+**Status**: handled by `delivers text/event-stream events incrementally with no added encoding` and `streams the response to the client before the origin ends` in `test/proxy.test.mjs`.
 
 ### E-011. Large uploads and multipart responses
 
@@ -94,7 +118,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: bodies stream in both directions without a size cap or an in-memory copy of the whole body.
 
-**Status**: not handled (Phase 1, Part 3).
+**Status**: handled by `streams the request body without waiting for the client to finish` and `carries a multi-megabyte upload and a multipart response byte for byte` in `test/proxy.test.mjs`.
 
 ### E-012. The proxy is configured to point at itself
 
@@ -104,6 +128,38 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: not handled.
 
+### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
+
+**Situation**: the Host web server runs with its own TLS certificate (for example a self-signed one), so `ctx.webServer.getOrigin()` returns an `https:` origin.
+
+**Expected behaviour**: the plugin should reach the origin or report a clear incompatibility. Today the cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`.
+
+**Status**: not handled. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3.
+
+### E-018. The de facto `Proxy-Connection` header arrives from the client
+
+**Situation**: a client sends `Proxy-Connection`, which is not standard but is treated as hop-by-hop by convention.
+
+**Expected behaviour**: the header is dropped like the other hop-by-hop headers.
+
+**Status**: not handled (B-003).
+
+### E-019. The client disconnects during the cookie bootstrap or 401 refresh
+
+**Situation**: the client aborts while the session is waiting for the token exchange.
+
+**Expected behaviour**: no origin request is made after the abort.
+
+**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner.
+
+### E-020. The client sends dot segments, backslashes or `OPTIONS *`
+
+**Situation**: a request target such as `/a/../b`, `/a/%2e%2e/b`, `/a\b` or `OPTIONS *`.
+
+**Expected behaviour**: the request still reaches the fixed loopback origin and cannot escape it; normalising the path is acceptable.
+
+**Status**: handled by design: the proxy rebuilds the target from the `new URL` pathname and query, so the dial target is fixed, dot segments are normalised and `OPTIONS *` becomes `/*`. Not separately tested.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
@@ -112,7 +168,23 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: that listener refuses to start and the error names the file; no fallback to plain HTTP.
 
-**Status**: not handled (Phase 1, Part 5).
+**Status**: handled by `rejects a missing certificate or key file, naming it, and binds nothing`, `rejects an empty certificate or key file, naming both files, and binds nothing`, `rejects an unreadable certificate file, naming it, and binds nothing`, `rejects malformed PEM material, naming the offending file, and binds nothing` and `rejects a key that does not match the certificate, naming both files, and binds nothing` in `test/tls.test.mjs` (Phase 1, Part 5). An encrypted private key is rejected with the key file named; there is no passphrase support by design, and Node's OpenSSL reason is unhelpful. Whitespace-only material gets the parse diagnostic naming the file rather than the "empty" wording.
+
+### E-022. A TLS certificate chain is ordered intermediate first
+
+**Situation**: `certFile` holds a chain whose first certificate is not the leaf, so the private key does not match it.
+
+**Expected behaviour**: the listener refuses to start rather than serving a broken chain.
+
+**Status**: handled by the same mismatch path, which refuses activation and names both files. The error does not explain the ordering, because validation compares the key against the first certificate and assumes leaf-first PEM, as documented by the Host web server. Covered by `rejects a key that does not match the certificate, naming both files, and binds nothing` in `test/tls.test.mjs`.
+
+### E-023. TLS material is rotated or removed after activation
+
+**Situation**: the certificate and key files are replaced or deleted while a listener is running.
+
+**Expected behaviour**: the listener keeps serving the material it read once at activation; a restart is required to pick up new material.
+
+**Status**: handled by `serves the activated certificate after the files are rotated and removed` in `test/tls.test.mjs` (Phase 1, Part 5). The test compares the peer certificate fingerprint after each step and would fail if the listener re-read the files.
 
 ### E-014. Tailscale is running but `serve` is not configured
 

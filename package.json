@@ -11,8 +11,8 @@
     "test": "node --test",
     "lint": "node -e \"console.log('lint not configured yet: see docs/decisions.md D-002')\"",
     "format": "node -e \"console.log('formatter not configured yet: see docs/decisions.md D-003')\"",
-    "typecheck": "node -e \"console.log('type check not configured yet: see docs/decisions.md D-001')\"",
-    "build": "node -e \"console.log('no build step yet: Phase 1 adds the plugin source')\"",
-    "dev": "node -e \"console.log('no dev entry point yet: Phase 1 adds the plugin source')\""
+    "typecheck": "node -e \"console.log('type check not configured yet: plain ESM JavaScript with JSDoc (D-001); add a checker under a new decision')\"",
+    "build": "node -e \"console.log('no build step: plain ESM JavaScript with JSDoc (D-001)')\"",
+    "dev": "node -e \"console.log('no dev entry point yet: the plugin loads from src/index.js inside a DSH Host; packaging is Phase 2')\""
   }
 }
