@@ -33,8 +33,7 @@ export class ConfigError extends Error {
  * @property {ListenerConfig[]} listeners Listeners to start; empty means start nothing.
  */
 
-const WILDCARD_REASON =
-  'must not be the wildcard address (0.0.0.0, :: or an equivalent form)'
+const WILDCARD_REASON = 'must not be the wildcard address (0.0.0.0, :: or an equivalent form)'
 
 /**
  * Validate and normalise the raw plugin configuration.

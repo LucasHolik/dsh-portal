@@ -13,6 +13,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Context**: the plugin uses only Node built-ins and the `ctx` object it receives, so it needs few or no type imports from DSH packages. A build step adds `typescript` as a development dependency and a `dist/` artefact; plain JavaScript removes both but loses compile-time checking of the configuration shape.
 
 **Options**:
+
 - TypeScript with `tsc`: type safety, familiar to DSH package authors, costs one development dependency and a build gate.
 - Plain ESM JavaScript with JSDoc types: no build, still checked if a type checker is added later, weaker guarantees at authoring time.
 
@@ -27,6 +28,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Question**: which linter enforces the verification gate in `AGENTS.md` section 3?
 
 **Options**:
+
 - Biome: one dependency for lint and format, fast, small configuration.
 - ESLint plus TypeScript tooling: more plugins, heavier.
 - None for now: the gate is weaker and the placeholder script stays.
@@ -54,6 +56,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Question**: when a user installs the plugin and configures nothing, what should it do?
 
 **Options**:
+
 - Start nothing and require one listener: safest, but a user who installs and sees nothing may think it is broken.
 - Start a loopback listener on a fixed port such as 3088: immediately useful with `tailscale serve`, small surface, but it occupies a port by default.
 - Start nothing but print the example configuration.
@@ -69,6 +72,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Question**: which distribution shape does Phase 2 target?
 
 **Options**:
+
 - Drop-in row first: fastest path to testing the proxy inside the Desktop app, no package metadata needed.
 - Bundle first: appears in the plugin manager and installs with `dsh plugin add`, but packaging work delays the proxy.
 - Both: the bundle is the installable shape and the row remains a documented development path.
@@ -114,6 +118,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Reason**: the project was discussed as MIT from the start, it is conventional for a small public plugin, and it keeps the repository usable by others. The user confirmed MIT on 2026-12-12.
 
 **Decided by**: the user, 2026-12-12.
+
 ### D-009. Who may merge pull requests?
 
 **Question**: may the overseer merge a pull request without asking the user?
@@ -121,6 +126,7 @@ None. Every decision needed for Phase 2 is closed below.
 **Context**: the first version of `AGENTS.md` allowed the overseer to merge freely, and the setup PR was merged that way. The user corrected this: a pull request exists so that they can see a change before it lands on the default branch, and an agent that merges on its own initiative defeats that purpose.
 
 **Options**:
+
 - Merge freely: fastest, but the user loses the review point that the branch and PR are for.
 - Merge only with the user's explicit approval: one extra round trip per PR, but every change is seen before it becomes part of the default branch.
 
@@ -129,4 +135,3 @@ None. Every decision needed for Phase 2 is closed below.
 **Reason**: the user wants to review changes before they reach the default branch.
 
 **Decided by**: the user, 2026-12-11.
-

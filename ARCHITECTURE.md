@@ -2,20 +2,24 @@
 
 ## Current state
 
-Phase 1 (proxy core) is complete and merged to `main` as pull request #3. Phase 2 (packaging and installation) is planned on `phase-2-packaging` and has not started. The plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, relays WebSocket upgrades byte for byte with the same header rewriting, and validates and reads TLS material once at activation with per-file diagnostics. The GUI's RPC channel and event mux work through the proxy. Phase 2 will add the bundle, the drop-in row, Biome, the MIT license and the fixes for B-001 to B-003.
+Phase 1 (proxy core) is complete and merged to `main` as pull request #3. Phase 2 (packaging and installation) is in progress on `phase-2-packaging`; Part 1 (the Biome gate, the MIT license and the package metadata) is approved, and the bundle packaging, the drop-in row and the fixes for B-001 to B-003 remain. The plugin validates configuration, starts one HTTP or HTTPS listener per configured entry, exchanges the Host's tokenised login URL for the owner cookie, proxies every HTTP request to the loopback origin with rewritten `Host`/`Origin`, streamed bodies and one cookie refresh on `401`, relays WebSocket upgrades byte for byte with the same header rewriting, and validates and reads TLS material once at activation with per-file diagnostics. The GUI's RPC channel and event mux work through the proxy.
 
 ## Repository layout
 
-| Path | Purpose |
-|---|---|
-| `README.md` | What the project is and how to use it |
-| `AGENTS.md` | How agents work in this repository |
-| `CLAUDE.md` | One line, `@AGENTS.md`, so Claude-based tools load the same instructions |
-| `ARCHITECTURE.md` | This file: map of the code as it is today |
-| `src/` | Plugin source: entry point, configuration, cookie session, HTTP proxy and upgrade relay |
-| `test/` | `node:test` suites, plus `test/fixtures/` for test-only TLS material |
-| `docs/` | Plans, decisions, bugs, edge cases and the documentation templates |
-| `user-scripts/` | Cross-platform helper scripts for install, build, test and run |
+| Path                | Purpose                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `README.md`         | What the project is and how to use it                                                   |
+| `AGENTS.md`         | How agents work in this repository                                                      |
+| `CLAUDE.md`         | One line, `@AGENTS.md`, so Claude-based tools load the same instructions                |
+| `ARCHITECTURE.md`   | This file: map of the code as it is today                                               |
+| `package.json`      | Package identity, metadata, scripts and the pinned Biome development dependency         |
+| `package-lock.json` | npm lockfile, owned by npm and outside the Biome gate                                   |
+| `biome.json`        | Biome lint, format and import-sort configuration                                        |
+| `LICENSE`           | MIT license, copyright Lucas Holik, 2026                                                |
+| `src/`              | Plugin source: entry point, configuration, cookie session, HTTP proxy and upgrade relay |
+| `test/`             | `node:test` suites, plus `test/fixtures/` for test-only TLS material                    |
+| `docs/`             | Plans, decisions, bugs, edge cases and the documentation templates                      |
+| `user-scripts/`     | Cross-platform helper scripts for install, build, test and run                          |
 
 ## Host contract
 
@@ -28,13 +32,13 @@ Both are documented in the installed DSH package (`docs/subsystems/web-server.md
 
 ## Module map
 
-| Module | Responsibility |
-|---|---|
-| `src/index.js` | Plugin entry: configuration, Host services, listener lifecycle, HTTP/HTTPS server creation, TLS pair validation and diagnostics |
-| `src/config.js` | Listener validation: concrete address, port range, wildcard rejection, TLS pair, duplicates |
-| `src/cookie.js` | Token exchange, cookie cache, single-flight refresh, one retry on `401`, cookie replacement |
-| `src/proxy.js` | Fixed-target dialling, header rewriting, streaming request and response, hop-by-hop removal, error mapping |
-| `src/upgrade.js` | WebSocket upgrade relay: handshake rewriting, owner cookie, fixed-target dial, raw byte piping, exactly-once teardown |
+| Module           | Responsibility                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.js`   | Plugin entry: configuration, Host services, listener lifecycle, HTTP/HTTPS server creation, TLS pair validation and diagnostics |
+| `src/config.js`  | Listener validation: concrete address, port range, wildcard rejection, TLS pair, duplicates                                     |
+| `src/cookie.js`  | Token exchange, cookie cache, single-flight refresh, one retry on `401`, cookie replacement                                     |
+| `src/proxy.js`   | Fixed-target dialling, header rewriting, streaming request and response, hop-by-hop removal, error mapping                      |
+| `src/upgrade.js` | WebSocket upgrade relay: handshake rewriting, owner cookie, fixed-target dial, raw byte piping, exactly-once teardown           |
 
 ## Data flow
 
@@ -50,3 +54,5 @@ The proxy is one hop inside the machine and never reaches the internet. TLS, whe
 ## Tests
 
 `npm test` runs `node --test` over `test/*.test.mjs`, using only Node built-ins. `test/config.test.mjs` covers validation; `test/index.test.mjs` covers listener start, disposal, TLS serving, bind-failure logging and transactional teardown; `test/cookie.test.mjs` covers the exchange, cache, single-flight refresh, cookie replacement and the one-retry `401` policy against a stub origin; `test/proxy.test.mjs` covers methods, header rewriting, both streaming directions, SSE, large and multipart bodies, encodings, cookie integration and error statuses against stub origins; `test/upgrade.test.mjs` covers the handshake, subprotocol, both frame directions, `head` bytes, both close and reset directions, refusals, abort paths and listener wiring with a raw-socket stub WebSocket origin; `test/tls.test.mjs` covers the real handshake and proxied request, simultaneous HTTP and HTTPS listeners, refusal of plain HTTP on a TLS port, missing, empty, unreadable, malformed and mismatched material, transactional teardown, and the read-once guarantee after rotation and removal. `test/e2e.test.mjs` is an opt-in check against a real running DSH web Host, enabled by `DSH_PORTAL_E2E_ORIGIN` and `DSH_PORTAL_E2E_TOKEN`; it skips with a clear reason by default and otherwise checks the GUI index, a session created and listed over RPC, and a live `$events` mux connection. `test/fixtures/` holds two self-signed certificate and key pairs used only by tests.
+
+Alongside the suite, `npm run lint` runs `biome check .` over the JavaScript, the JSON and every Markdown file except the append-only `docs/completed_plan.md`; `npm run format:check` reports formatting differences without writing; and `npm run typecheck` is a documented placeholder until a type checker is chosen (D-001).

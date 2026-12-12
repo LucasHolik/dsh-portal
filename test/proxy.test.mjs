@@ -161,7 +161,10 @@ async function startProxy(t, origin) {
  * @param {{ method?: string, path?: string, headers?: Record<string, string>, body?: string | Buffer, agent?: boolean }} [options]
  * @returns {Promise<{ status: number | undefined, statusMessage: string | undefined, headers: import('node:http').IncomingHttpHeaders, body: Buffer }>}
  */
-function requestProxy(port, { method = 'GET', path = '/', headers = {}, body, agent = false } = {}) {
+function requestProxy(
+  port,
+  { method = 'GET', path = '/', headers = {}, body, agent = false } = {},
+) {
   return new Promise((resolve, reject) => {
     const request = httpRequest(
       { host: '127.0.0.1', port, method, path, headers, agent },
@@ -254,7 +257,9 @@ function echoHeaders(request, response) {
   response.end(payload)
 }
 
-test('forwards every method with status, path, query and body intact', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('forwards every method with status, path, query and body intact', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, (request, response, record) => {
     /** @type {Buffer[]} */
     const chunks = []
@@ -316,7 +321,9 @@ test('forwards every method with status, path, query and body intact', { timeout
   }
 })
 
-test('rewrites Host and Origin while preserving end-to-end headers', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('rewrites Host and Origin while preserving end-to-end headers', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, echoHeaders)
   const proxy = await startProxy(t, origin)
 
@@ -346,7 +353,9 @@ test('rewrites Host and Origin while preserving end-to-end headers', { timeout: 
   assert.match(String(seen.headers.cookie), /^dsh_portal_session=session-\d+$/)
 })
 
-test('drops hop-by-hop headers and headers named by Connection', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('drops hop-by-hop headers and headers named by Connection', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, echoHeaders)
   const proxy = await startProxy(t, origin)
 
@@ -386,7 +395,9 @@ test('drops hop-by-hop headers and headers named by Connection', { timeout: TEST
   assert.equal(state.requests.length, 1)
 })
 
-test('an absolute-form request line cannot redirect the dial target', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('an absolute-form request line cannot redirect the dial target', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, echoHeaders)
   const proxy = await startProxy(t, origin)
 
@@ -405,7 +416,9 @@ test('an absolute-form request line cannot redirect the dial target', { timeout:
   assert.equal(seen.headers.host, new URL(origin).host)
 })
 
-test('streams the request body without waiting for the client to finish', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('streams the request body without waiting for the client to finish', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const firstChunkArrived = deferred()
 
   const { origin } = await startOrigin(t, (request, response) => {
@@ -452,7 +465,9 @@ test('streams the request body without waiting for the client to finish', { time
   assert.equal(body.toString('utf8'), 'first-partsecond-part')
 })
 
-test('streams the response to the client before the origin ends', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('streams the response to the client before the origin ends', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const clientSawFirstChunk = deferred()
   const releaseOrigin = deferred()
 
@@ -493,7 +508,9 @@ test('streams the response to the client before the origin ends', { timeout: TES
   assert.equal(body, 'first-partsecond-part')
 })
 
-test('delivers text/event-stream events incrementally with no added encoding', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('delivers text/event-stream events incrementally with no added encoding', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const clientSawFirstEvent = deferred()
   const releaseOrigin = deferred()
 
@@ -543,7 +560,9 @@ test('delivers text/event-stream events incrementally with no added encoding', {
   assert.equal(body, 'data: one\n\ndata: two\n\n')
 })
 
-test('carries a multi-megabyte upload and a multipart response byte for byte', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('carries a multi-megabyte upload and a multipart response byte for byte', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const upload = Buffer.alloc(4 * 1024 * 1024)
   for (let index = 0; index < upload.length; index += 1) upload[index] = index % 251
 
@@ -584,13 +603,18 @@ test('carries a multi-megabyte upload and a multipart response byte for byte', {
 
   assert.equal(response.status, 200)
   assert.equal(response.headers['x-upload-bytes'], String(upload.length))
-  assert.equal(response.headers['x-upload-sha256'], createHash('sha256').update(upload).digest('hex'))
+  assert.equal(
+    response.headers['x-upload-sha256'],
+    createHash('sha256').update(upload).digest('hex'),
+  )
   assert.equal(response.headers['content-type'], 'multipart/form-data; boundary=boundary')
   assert.equal(response.headers['content-length'], String(multipart.length))
   assert.deepEqual(response.body, multipart)
 })
 
-test('passes chunked and content-length responses through unchanged', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('passes chunked and content-length responses through unchanged', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, (request, response) => {
     const path = new URL(request.url ?? '/', 'http://stub.invalid').pathname
     if (path === '/chunked') {
@@ -620,7 +644,9 @@ test('passes chunked and content-length responses through unchanged', { timeout:
   assert.equal(fixed.headers['content-length'], String(Buffer.byteLength('fixed-body')))
 })
 
-test('forwards a gzip response with its content-encoding and bytes unchanged', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('forwards a gzip response with its content-encoding and bytes unchanged', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const plain = Buffer.from('compress me '.repeat(500))
   const compressed = gzipSync(plain)
 
@@ -644,7 +670,9 @@ test('forwards a gzip response with its content-encoding and bytes unchanged', {
   assert.deepEqual(response.body, compressed)
 })
 
-test('preserves a custom status message and content type', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('preserves a custom status message and content type', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, (request, response) => {
     response.writeHead(418, 'I am a teapot', { 'content-type': 'application/x-teapot' })
     response.end('short and stout')
@@ -658,7 +686,9 @@ test('preserves a custom status message and content type', { timeout: TEST_TIMEO
   assert.equal(response.body.toString('utf8'), 'short and stout')
 })
 
-test('passes an array of Set-Cookie response headers through unchanged', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('passes an array of Set-Cookie response headers through unchanged', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin } = await startOrigin(t, (request, response) => {
     response.writeHead(200, {
       'content-type': 'text/plain',
@@ -712,7 +742,9 @@ test('answers HEAD, 204 and 304 with no body', { timeout: TEST_TIMEOUT_MS }, asy
   assert.equal(notModified.body.length, 0)
 })
 
-test('forwards the owner cookie and never a client cookie', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('forwards the owner cookie and never a client cookie', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, (request, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' })
     response.end('protected')
@@ -733,7 +765,9 @@ test('forwards the owner cookie and never a client cookie', { timeout: TEST_TIME
   assert.ok(!JSON.stringify(seen).includes(TOKEN))
 })
 
-test('refreshes once on 401 and retries a request without a body', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('refreshes once on 401 and retries a request without a body', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, (request, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' })
     response.end('protected')
@@ -755,7 +789,9 @@ test('refreshes once on 401 and retries a request without a body', { timeout: TE
   assert.equal(state.requests[2].headers.cookie, `${COOKIE_NAME}=session-2`)
 })
 
-test('passes a second 401 through after exactly one refresh', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('passes a second 401 through after exactly one refresh', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, (request, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' })
     response.end('protected')
@@ -775,7 +811,9 @@ test('passes a second 401 through after exactly one refresh', { timeout: TEST_TI
   assert.equal(state.requests.length, 3)
 })
 
-test('does not replay a request with a body and refreshes the cookie for the next one', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('does not replay a request with a body and refreshes the cookie for the next one', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, (request, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' })
     response.end('accepted')
@@ -804,7 +842,9 @@ test('does not replay a request with a body and refreshes the cookie for the nex
   assert.equal(after.body.toString('utf8'), 'accepted')
 })
 
-test('answers 503 when the cookie exchange fails and keeps the listener up', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('answers 503 when the cookie exchange fails and keeps the listener up', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   const { origin, state } = await startOrigin(t, (request, response) => {
     response.writeHead(200, { 'content-type': 'text/plain' })
     response.end('protected')
@@ -857,7 +897,9 @@ test('answers 400 to a malformed request URL', { timeout: TEST_TIMEOUT_MS }, asy
   assert.equal(state.requests.length, 0)
 })
 
-test('rewrites Host with brackets for an IPv6 loopback origin', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+test('rewrites Host with brackets for an IPv6 loopback origin', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
   /** @type {{ origin: string } | null} */
   let started = null
   try {

@@ -1,4 +1,4 @@
-import { STATUS_CODES, request as httpRequest } from 'node:http'
+import { request as httpRequest, STATUS_CODES } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { CookieExchangeError } from './cookie.js'
 import { rewriteRequestHeaders } from './proxy.js'
@@ -81,9 +81,7 @@ export function createUpgradeHandler({ origin, session }) {
 
   const transport = target.protocol === 'https:' ? httpsRequest : httpRequest
   // Node's URL keeps IPv6 brackets, but the socket host option must not.
-  const dialHost = target.hostname.startsWith('[')
-    ? target.hostname.slice(1, -1)
-    : target.hostname
+  const dialHost = target.hostname.startsWith('[') ? target.hostname.slice(1, -1) : target.hostname
   const dialPort = target.port === '' ? undefined : Number(target.port)
   const authority = target.host
   const rewrittenOrigin = target.origin
@@ -187,11 +185,7 @@ export function createUpgradeHandler({ origin, session }) {
     }
 
     const path = `${requestUrl.pathname}${requestUrl.search}`
-    const baseHeaders = rewriteUpgradeRequestHeaders(
-      request.headers,
-      authority,
-      rewrittenOrigin,
-    )
+    const baseHeaders = rewriteUpgradeRequestHeaders(request.headers, authority, rewrittenOrigin)
 
     /** @type {HeaderRecord} */
     let headers

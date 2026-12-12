@@ -42,7 +42,7 @@ For a phone, the two usual setups are:
 - A listener that cannot bind logs a warning and leaves the Host running; it does not retry with back-off. A tailnet address that is not up yet therefore needs a Host restart (Phase 3, E-001 and E-002).
 - There is no status surface and no source-address allowlist yet (Phase 3).
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
-- Lint, format and type check are still documented placeholders (D-001 to D-003); only the test gate runs today.
+- The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
 
 ## Security
 
@@ -94,4 +94,12 @@ The token is a credential. Do not paste it into an issue, log, chat or commit, a
 
 ## Development
 
-Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once, then `user-scripts/test.sh` (or `npm test`). There is no build step (D-001) and no packaged dev entry point yet, so `user-scripts/build.sh` and `user-scripts/run.sh` are placeholders until Phase 2. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans, decisions and the completed phase record.
+Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once. It runs `npm install` and installs Biome 2.6, pinned exactly as the only development dependency. The test suite itself needs no dependency, no network and no Biome install:
+
+- `npm test` (or `user-scripts/test.sh`) runs the Node test runner.
+- `npm run lint` runs `biome check .`: formatting, the recommended lint rules and import sorting over `src/`, `test/`, the root Markdown files, the Markdown under `docs/` and the JSON configuration, without writing files.
+- `npm run format:check` reports formatting differences only and never writes.
+- `npm run format` rewrites JavaScript, JSON and Markdown in place, including the root Markdown files. `docs/completed_plan.md` is excluded because it is append-only, and `package-lock.json` is owned by npm and never processed by Biome.
+- `npm run typecheck` is still a placeholder: plain ESM JavaScript with JSDoc and no type checker yet (D-001).
+
+There is no build step (D-001) and no packaged dev entry point yet, so `user-scripts/build.sh` and `user-scripts/run.sh` are placeholders until packaging lands. See [AGENTS.md](AGENTS.md) for how work is planned and reviewed, [ARCHITECTURE.md](ARCHITECTURE.md) for the code map, and `docs/` for plans, decisions and the completed phase record.

@@ -56,9 +56,7 @@ export function createProxyHandler({ origin, session }) {
 
   const transport = target.protocol === 'https:' ? httpsRequest : httpRequest
   // Node's URL keeps IPv6 brackets, but the socket host option must not.
-  const dialHost = target.hostname.startsWith('[')
-    ? target.hostname.slice(1, -1)
-    : target.hostname
+  const dialHost = target.hostname.startsWith('[') ? target.hostname.slice(1, -1) : target.hostname
   const dialPort = target.port === '' ? undefined : Number(target.port)
   const authority = target.host
   const rewrittenOrigin = target.origin

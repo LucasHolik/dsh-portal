@@ -391,10 +391,7 @@ test('rejects an empty certificate or key file, naming both files, and binds not
       const port = (await freePorts(1))[0]
       const error = await activateExpectingFailure(createFakeContext(), port, tls)
       for (const file of named) {
-        assert.ok(
-          error.message.includes(file),
-          `message "${error.message}" should name ${file}`,
-        )
+        assert.ok(error.message.includes(file), `message "${error.message}" should name ${file}`)
       }
       assert.match(error.message, /empty/)
     }
@@ -474,10 +471,7 @@ test('rejects a key that does not match the certificate, naming both files, and 
   })
 
   assert.match(error.message, /does not match/)
-  assert.ok(
-    error.message.includes(certFile),
-    `message "${error.message}" should name ${certFile}`,
-  )
+  assert.ok(error.message.includes(certFile), `message "${error.message}" should name ${certFile}`)
   assert.ok(
     error.message.includes(rotatedKeyFile),
     `message "${error.message}" should name ${rotatedKeyFile}`,
