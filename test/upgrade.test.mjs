@@ -951,40 +951,33 @@ test('denies an upgrade outside the allowlist with a raw 403 and no origin hands
   await waitForNoConnections(started.server)
 })
 
-test('releases a denied half-open upgrade socket on disposal', {
+test('answers a denied half-open upgrade with a raw 403 and closes the server side', {
   timeout: TEST_TIMEOUT_MS,
 }, async (t) => {
   const started = await startOrigin(t, (request, socket) => {
     acceptUpgrade(socket, request)
   })
-  const { port, dispose } = await startDisposableGuardedListener(started.origin, ['127.0.0.2'])
-  t.after(dispose)
+  const port = await startGuardedListener(t, started.origin, ['127.0.0.2'])
 
   // The client keeps its own writable end open after the refusal, which is the
   // shape that made the denial hold a server-side handle for the rest of the
-  // process. An upgraded socket is not tracked by the HTTP server, so its
-  // `closeAllConnections()` cannot release it.
+  // process. The deterministic signal that the listener released its side is
+  // the FIN: `end` arrives without writing a probe byte, which a destroyed
+  // socket may answer with either a reset or a normal FIN.
   const socket = connect({ host: '127.0.0.1', port, allowHalfOpen: true })
   const tracked = trackBytes(socket)
-  // A reset from the destroyed server socket is expected; absorb it so it
-  // cannot become an unhandled event in the test process.
   socket.on('error', () => {})
-  const closed = new Promise((resolve) => socket.once('close', resolve))
+  const ended = once(socket, 'end')
   t.after(() => socket.destroy())
   await once(socket, 'connect')
 
   socket.write(upgradeRequest())
-  await tracked.waitFor((buffer) => buffer.includes('address not allowed'))
+  const received = await tracked.waitFor((buffer) => buffer.includes('address not allowed'))
+  assert.match(received.toString('latin1'), /^HTTP\/1\.1 403 Forbidden/)
   assert.equal(socket.destroyed, false, 'the half-open client should still be connected')
 
-  dispose()
-
-  // A byte written after the refusal reaches a server socket that is still
-  // open as data; a socket the plugin destroyed answers with a reset, so the
-  // half-open client closes instead of holding the peer handle open for ever.
-  socket.write(Buffer.from([0x00]))
-
-  await withTimeout(closed, 2000, 'the denied half-open upgrade socket was not destroyed')
+  await withTimeout(ended, 2000, 'the listener did not close its side of the denied upgrade')
+  assert.equal(socket.destroyed, false, 'a half-open client stays connected after the server FIN')
 
   await delay(50)
   assert.equal(started.state.upgrades.length, 0, 'the origin handshake was dialled')

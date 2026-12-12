@@ -45,8 +45,6 @@
  * @property {(listener: ListenerIdentity) => import('node:http').Server} createServer
  *   Builds a fresh, unstarted server for one attempt. Called again for each
  *   retry, so an attempt never reuses a failed server.
- * @property {(request: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => void} [upgradeHandler]
- *   Attached to every server the supervisor creates.
  * @property {SupervisorLogger} [logger] Host logger for state transitions.
  * @property {number} [retryBaseMs] First retry delay. Internal, for tests.
  * @property {number} [retryMaxMs] Retry delay cap. Internal, for tests.
@@ -80,7 +78,6 @@ const RETRYABLE_ERROR_CODES = new Set([
 export function createListenerSupervisor({
   listeners,
   createServer,
-  upgradeHandler,
   logger,
   retryBaseMs = DEFAULT_RETRY_BASE_MS,
   retryMaxMs = DEFAULT_RETRY_MAX_MS,
@@ -126,7 +123,6 @@ export function createListenerSupervisor({
     }
 
     record.server = server
-    if (typeof upgradeHandler === 'function') server.on('upgrade', upgradeHandler)
 
     server.once('listening', () => {
       if (record.state === 'closed' || record.server !== server) {

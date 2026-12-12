@@ -7,6 +7,7 @@ import { createAllowGuard } from './allowlist.js'
 import { probeCompatibility } from './compat.js'
 import { ConfigError, resolveConfig } from './config.js'
 import { createCookieSession } from './cookie.js'
+import { createDeniedSocketTracker } from './denied-sockets.js'
 import { createListenerSupervisor } from './listener.js'
 import { createProxyHandler } from './proxy.js'
 import { createUpgradeHandler } from './upgrade.js'
@@ -254,7 +255,7 @@ function guardHttpHandler(handler, guard) {
  *
  * @param {UpgradeHandler} handler
  * @param {import('./allowlist.js').AllowGuard} guard
- * @param {DeniedSocketTracker} denied
+ * @param {ReturnType<typeof createDeniedSocketTracker>} denied
  * @returns {UpgradeHandler}
  */
 function guardUpgradeHandler(handler, guard, denied) {
@@ -263,7 +264,7 @@ function guardUpgradeHandler(handler, guard, denied) {
       handler(request, socket, head)
       return
     }
-    denied.watch(socket)
+    denied.track(socket)
     denyUpgrade(socket)
   }
 }
@@ -453,39 +454,6 @@ function describeError(error) {
  * reset cannot become an unhandled event.
  */
 function absorbError() {}
-
-/**
- * Keeps every socket a denial has answered until it closes, so disposal can
- * destroy any that a peer is holding half-open. `server.closeAllConnections()`
- * does not reach these sockets because Node removes a socket from the HTTP
- * server's tracking when it emits `upgrade`.
- *
- * @typedef {object} DeniedSocketTracker
- * @property {(socket: import('node:stream').Duplex) => void} watch Starts
- *   tracking a socket that has just been denied.
- * @property {() => void} close Destroys every tracked socket that is still
- *   live. Idempotent.
- */
-
-/**
- * @returns {DeniedSocketTracker}
- */
-function createDeniedSocketTracker() {
-  /** @type {Set<import('node:stream').Duplex>} */
-  const sockets = new Set()
-
-  return {
-    watch(socket) {
-      if (socket.destroyed) return
-      sockets.add(socket)
-      socket.once('close', () => sockets.delete(socket))
-    },
-    close() {
-      for (const socket of sockets) destroyQuietly(socket)
-      sockets.clear()
-    },
-  }
-}
 
 /**
  * Destroy a stream without letting teardown raise an error.

@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is in progress: Part 1 (retry, self-proxy rejection and the compatibility probe) is approved; the allowlist and the panel remain.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is in progress: Parts 1 and 2 (retry, self-proxy rejection, the compatibility probe and the source-address allowlist) are approved; the status panel remains.
 
 ## Listener
 
@@ -60,6 +60,32 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by `rejects a NUL byte in an IPv6 zone suffix` in `test/config.test.mjs` and `rejects a NUL byte in an IPv6 zone before registering an effect` in `test/index.test.mjs` (Phase 2, Part 3). The zone check refuses the NUL byte before any listener is registered, so activation fails with a `ConfigError` naming the address field.
 
+## Allowlist
+
+### E-024. A client outside the listener's allowlist connects
+
+**Situation**: a client reaches a listener whose `allow` list does not contain its source address, over HTTP or as a WebSocket upgrade.
+
+**Expected behaviour**: the client is refused without the proxy or the origin seeing the request, and no socket or handle is left behind.
+
+**Status**: handled by `enforces the allowlist on the HTTP path before the origin is contacted` in `test/proxy.test.mjs`, `answers a denied half-open upgrade with a raw 403 and closes the server side` in `test/upgrade.test.mjs`, the tracker cases in `test/denied-sockets.test.mjs` and the config cases in `test/config.test.mjs` (Phase 3, Part 2). A denied HTTP request gets a short `403`; a denied upgrade gets a raw `403` and the server closes its side. A peer that stays half-open cannot retain a server handle, because the socket is tracked and destroyed on disposal (`test/denied-sockets.test.mjs`).
+
+### E-025. A broad IPv6 rule meets an IPv4 client, or an IPv4-mapped client arrives
+
+**Situation**: a listener sets `allow: ["::/0"]`, or a client arrives as `::ffff:127.0.0.1`.
+
+**Expected behaviour**: rules are family-specific, so an IPv6 rule never admits an IPv4 client, and a mapped client is treated as its IPv4 address.
+
+**Status**: handled by `a broad IPv6 rule does not allow an IPv4 or mapped remote`, `a mapped remote address matches an IPv4 rule but no IPv6 rule` and `a mapped-space IPv6 rule does not match a normalised IPv4 remote` in `test/allowlist.test.mjs`, and by `an IPv6-only allowlist does not admit an IPv4 loopback client` in `test/proxy.test.mjs` (Phase 3, Part 2). An IPv4-mapped IPv6 entry whose prefix covers the mapped tail is normalised to IPv4; a shorter prefix stays an IPv6 rule and can never match a normalised IPv4 client.
+
+### E-026. The remote address is missing or a forwarding header is present
+
+**Situation**: the socket reports no remote address, or the client sends `X-Forwarded-For` or a similar header.
+
+**Expected behaviour**: a configured allowlist fails closed on a missing address, and a forwarding header is never trusted.
+
+**Status**: handled by `denies a missing or malformed remote address when a list is configured` in `test/allowlist.test.mjs` (Phase 3, Part 2). The guard in `src/index.js` reads only `socket.remoteAddress`; no header is consulted, which the code makes plain and no test needs to prove.
+
 ## Authentication
 
 ### E-006. The owner cookie expires while a client is connected
@@ -102,7 +128,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no origin handshake is completed after the abort and no socket is left open.
 
-**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4).
+**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4). A denied upgrade follows the same rule: it is answered with a raw `403`, the server closes its side, and a half-open peer's socket is tracked and destroyed on disposal (Phase 3, Part 2).
 
 ### E-010. Server-sent events are buffered by the proxy
 
