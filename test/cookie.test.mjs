@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
+import { createServer, request as httpRequest } from 'node:http'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { CookieExchangeError, createCookieSession } from '../src/cookie.js'
 
 const TOKEN = 'known-test-token-4f8c2'
@@ -89,6 +90,108 @@ function respondWithCookie(response, exchange, value = `session-${exchange}`) {
     'set-cookie': `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict`,
   })
   response.end()
+}
+
+/**
+ * @typedef {object} SocketOrigin
+ * @property {string} origin
+ * @property {number} port
+ * @property {import('node:http').Server} server
+ * @property {Set<import('node:net').Socket>} openSockets
+ */
+
+/**
+ * Start a stub origin that tracks its live sockets. A test can then prove that
+ * a response body which never ends releases its socket at the drain deadline.
+ *
+ * @param {import('node:test').TestContext} t
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @returns {Promise<SocketOrigin>}
+ */
+async function startSocketOrigin(t, handler) {
+  /** @type {Set<import('node:net').Socket>} */
+  const openSockets = new Set()
+  const server = createServer(handler)
+  server.on('connection', (socket) => {
+    openSockets.add(socket)
+    socket.once('close', () => openSockets.delete(socket))
+  })
+
+  await listenOn(server, 0)
+  t.after(() => closeQuietly(server))
+
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address())
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    port: address.port,
+    server,
+    openSockets,
+  }
+}
+
+/**
+ * Wait until every socket the stub origin accepted has closed.
+ *
+ * @param {Set<unknown>} openSockets
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+async function waitForNoOpenSockets(openSockets, ms) {
+  const deadline = Date.now() + ms
+  while (openSockets.size > 0 && Date.now() < deadline) await delay(10)
+  assert.equal(openSockets.size, 0, `origin socket stayed open ${ms} ms after the drain deadline`)
+}
+
+/**
+ * Wait until one specific socket the stub origin accepted has closed.
+ *
+ * @param {Set<unknown>} openSockets
+ * @param {unknown} socket
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+async function waitForSocketClosed(openSockets, socket, ms) {
+  const deadline = Date.now() + ms
+  while (openSockets.has(socket) && Date.now() < deadline) await delay(10)
+  assert.equal(
+    openSockets.has(socket),
+    false,
+    `origin socket stayed open ${ms} ms after the drain deadline`,
+  )
+}
+
+/**
+ * Send one request to the stub origin without a client cookie, as `execute`
+ * does for its first attempt.
+ *
+ * @param {number} port
+ * @param {string} path
+ * @param {Record<string, string | undefined>} headers
+ * @returns {Promise<import('node:http').IncomingMessage>}
+ */
+function sendToOrigin(port, path, headers) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: '127.0.0.1', port, path, method: 'GET', headers, agent: false },
+      resolve,
+    )
+    request.once('error', reject)
+    request.end()
+  })
+}
+
+/**
+ * Consume a response body so its socket closes.
+ *
+ * @param {import('node:http').IncomingMessage} response
+ * @returns {Promise<void>}
+ */
+function consume(response) {
+  return new Promise((resolve, reject) => {
+    response.once('error', reject)
+    response.once('end', () => resolve())
+    response.resume()
+  })
 }
 
 /**
@@ -445,4 +548,65 @@ test('sends back only the name=value pairs, with attributes stripped', async (t)
   const session = createSession(origin.origin)
 
   assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=abc123; companion=xyz`)
+})
+
+test('bounds the exchange body drain and closes the origin socket', async (t) => {
+  let exchanges = 0
+  const origin = await startSocketOrigin(t, (request, response) => {
+    exchanges += 1
+    response.writeHead(302, {
+      location: './',
+      'set-cookie': `${COOKIE_NAME}=session-${exchanges}; Path=/; HttpOnly; SameSite=Strict`,
+    })
+    response.write('redirect body that never ends')
+  })
+
+  const session = createSession(origin.origin, 100)
+
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  await waitForNoOpenSockets(origin.openSockets, 1000)
+
+  // A drain timeout releases the socket without discarding the cached cookie.
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  assert.equal(exchanges, 1)
+})
+
+test('bounds the 401 body discard and closes the origin socket', async (t) => {
+  let exchanges = 0
+  let protectedRequests = 0
+  /** @type {unknown} */
+  let refusedSocket = null
+
+  const origin = await startSocketOrigin(t, (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://stub.invalid')
+    if (url.pathname === '/' && url.searchParams.has('token')) {
+      exchanges += 1
+      respondWithCookie(response, exchanges)
+      return
+    }
+
+    protectedRequests += 1
+    if (protectedRequests === 1) {
+      refusedSocket = request.socket
+      response.writeHead(401, { 'content-type': 'text/plain' })
+      response.write('unauthorized body that never ends')
+      return
+    }
+
+    response.writeHead(200, { 'content-type': 'text/plain', 'content-length': '2' })
+    response.end('ok')
+  })
+
+  const session = createSession(origin.origin, 100)
+  const result = await session.execute({ host: 'portal.example' }, (headers) =>
+    sendToOrigin(origin.port, '/protected', headers),
+  )
+
+  assert.equal(result.statusCode, 200)
+  await consume(result)
+
+  assert.ok(refusedSocket, 'the 401 response socket must have been recorded')
+  await waitForSocketClosed(origin.openSockets, refusedSocket, 1000)
+  assert.equal(exchanges, 2)
+  assert.equal(protectedRequests, 2)
 })

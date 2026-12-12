@@ -2,9 +2,13 @@
 
 ## Open
 
-### B-001. A NUL byte in an IPv6 zone fails activation with a Node error instead of a ConfigError
+None.
 
-**Description**: `resolveConfig` accepts an IPv6 zone containing a NUL byte. `server.listen` then throws `ERR_INVALID_ARG_VALUE`, so activation fails with a Node error that does not name the configuration field. Earlier listeners are still closed by the transactional teardown.
+## Fixed
+
+### B-001. A NUL byte in an IPv6 zone failed activation with a Node error instead of a ConfigError
+
+**Description**: `resolveConfig` accepted an IPv6 zone containing a NUL byte. `server.listen` then threw `ERR_INVALID_ARG_VALUE`, so activation failed with a Node error that did not name the configuration field. Earlier listeners were still closed by the transactional teardown.
 
 **Steps to reproduce**: configure `{ address: "fe80::1%\u0000", port: 3088 }` and activate the plugin.
 
@@ -12,11 +16,11 @@
 
 **Location**: `src/config.js`, zone validation in `resolveAddress`
 
-**Status**: open (found in the Part 1 review; no runtime impact unless the configuration contains a literal NUL)
+**Status**: fixed. The zone check rejects a NUL byte with a `ConfigError` whose `field` is `listeners[n].address`, before any effect is registered, and leaves the handling of `%`, empty zones and other invalid zones unchanged. Regression tests: `rejects a NUL byte in an IPv6 zone suffix` in `test/config.test.mjs` and `rejects a NUL byte in an IPv6 zone before registering an effect` in `test/index.test.mjs`.
 
-### B-002. The cookie exchange timeout stops at response headers
+### B-002. The cookie exchange timeout stopped at response headers
 
-**Description**: `timeoutMs` covers the exchange request until response headers arrive. A response body that never ends keeps its socket open indefinitely, and discarding the body of a `401` is likewise untimed.
+**Description**: `timeoutMs` covered the exchange request until response headers arrived. A response body that never ended kept its socket open indefinitely, and discarding the body of a `401` was likewise untimed.
 
 **Steps to reproduce**: point the stub origin at a handler that sends `302` with `Set-Cookie` and then never ends the body, and call `getCookieHeader()`.
 
@@ -24,11 +28,11 @@
 
 **Location**: `src/cookie.js`, exchange and `401` drain
 
-**Status**: open (found in the Part 2 review; harden in Phase 3)
+**Status**: fixed. `drainResponse` applies the exchange deadline to the response body in both the exchange and the `401` discard, destroys the response at the deadline, clears the timer on end, close or error, and does not hold the event loop open; the exchange still resolves from the headers and the cached cookie is kept. Regression tests: `bounds the exchange body drain and closes the origin socket` and `bounds the 401 body discard and closes the origin socket` in `test/cookie.test.mjs`.
 
-### B-003. The de facto `Proxy-Connection` header is forwarded
+### B-003. The de facto `Proxy-Connection` header was forwarded
 
-**Description**: the hop-by-hop set omits `proxy-connection`, so a client can send it to the loopback origin unless it also names it in `Connection`. It is not a standard header and the origin ignores it; the effect is cosmetic.
+**Description**: the hop-by-hop set omitted `proxy-connection`, so a client could send it to the loopback origin unless it also named it in `Connection`. It is not a standard header and the origin ignores it; the effect was cosmetic.
 
 **Steps to reproduce**: send `Proxy-Connection: keep-alive` through the proxy and echo the origin's request headers.
 
@@ -36,9 +40,7 @@
 
 **Location**: `src/proxy.js`, `HOP_BY_HOP_HEADERS`
 
-**Status**: open (found in the Part 3 review)
-
-## Fixed
+**Status**: fixed. `proxy-connection` is in the shared hop-by-hop set, and the upgrade relay now relies on that set instead of deleting the header separately. Regression test: `drops the de facto Proxy-Connection header on the HTTP request path` in `test/proxy.test.mjs`.
 
 ### B-004. A client reset after a refused or failed upgrade could terminate the Host
 

@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 2 (packaging and installation) in progress.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. The plugin now installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 2 (packaging and installation) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Phase 3 (hardening) is next. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -82,6 +82,7 @@ For a phone, the two usual setups are:
 - There is no status surface and no source-address allowlist yet (Phase 3).
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
 - The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
+- The plugin manager card was checked through its installed title, description, detail document and icon resources, not in a browser, so its rendered appearance is unverified.
 
 ## Security
 

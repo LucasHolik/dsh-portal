@@ -339,9 +339,6 @@ export function createUpgradeHandler({ origin, session }) {
  */
 function rewriteUpgradeRequestHeaders(incoming, authority, origin) {
   const headers = rewriteRequestHeaders(incoming, authority, origin)
-  // The de facto hop-by-hop header is not in the shared set yet (B-003), but a
-  // handshake has no reason to carry it to the origin.
-  delete headers['proxy-connection']
   headers.connection = 'Upgrade'
   headers.upgrade = firstHeaderValue(incoming.upgrade) ?? 'websocket'
   return headers

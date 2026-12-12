@@ -122,7 +122,7 @@ export function createCookieSession({ origin, authenticatedUrl, timeoutMs = DEFA
     const response = await send(await authorize(baseHeaders))
     if (response?.statusCode !== 401) return response
 
-    discardBody(response)
+    drainResponse(response, timeoutMs)
     const cookieHeader = await refresh()
     return send(withCookie(baseHeaders, cookieHeader))
   }
@@ -150,17 +150,49 @@ function withCookie(headers, cookieHeader) {
 }
 
 /**
- * Drain the body of a response the caller will not read, so its socket is not
- * left hanging.
+ * Drain the body of a response the caller will not read, so its socket is
+ * released rather than held open by a body that never ends. The exchange
+ * deadline bounds this drain too: at the deadline the response is destroyed.
+ * The timer is cleared when the body ends, closes or errors, and it is unref'd
+ * so a normal response never holds the event loop open.
  *
- * @param {{ resume?: () => void }} response
+ * @param {{ resume?: () => void, once?: (event: string, listener: () => void) => unknown, destroy?: () => void }} response
+ * @param {number} timeoutMs
  */
-function discardBody(response) {
+function drainResponse(response, timeoutMs) {
   if (typeof response?.resume !== 'function') return
+
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer
+  if (typeof response.once === 'function') {
+    /** Clear the drain deadline once the body can no longer grow. */
+    const clear = () => {
+      if (timer === undefined) return
+      clearTimeout(timer)
+      timer = undefined
+    }
+    response.once('end', clear)
+    response.once('close', clear)
+    response.once('error', clear)
+    timer = setTimeout(() => {
+      timer = undefined
+      try {
+        response.destroy?.()
+      } catch {
+        // The response is already gone; there is nothing left to release.
+      }
+    }, timeoutMs)
+    timer.unref()
+  }
+
   try {
     response.resume()
   } catch {
-    // The response is already gone; there is nothing left to drain.
+    try {
+      response.destroy?.()
+    } catch {
+      // The response is already gone; there is nothing left to release.
+    }
   }
 }
 
@@ -220,13 +252,13 @@ function exchange(origin, authenticatedUrl, timeoutMs) {
     try {
       request = requestFn(tokenisedUrl, { method: 'GET', agent: false }, (response) => {
         if (settled) {
-          consumeResponse(response)
+          drainResponse(response, timeoutMs)
           return
         }
 
         const status = response.statusCode ?? 0
         const cookieHeader = readSetCookie(response.headers['set-cookie'])
-        consumeResponse(response)
+        drainResponse(response, timeoutMs)
 
         if (status >= 400) {
           fail(new CookieExchangeError(origin, `origin answered ${status}`))
@@ -309,23 +341,6 @@ function readSetCookie(setCookie) {
   }
 
   return pairs.length === 0 ? null : pairs.join('; ')
-}
-
-/**
- * Consume the exchange response body so the socket is not left hanging. The
- * body is never used: the cookie arrives in the response headers.
- *
- * @param {import('node:http').IncomingMessage} response
- */
-function consumeResponse(response) {
-  response.on('error', () => {
-    // The body is irrelevant, so a transport error while draining is ignored.
-  })
-  try {
-    response.resume()
-  } catch {
-    response.destroy()
-  }
 }
 
 /**

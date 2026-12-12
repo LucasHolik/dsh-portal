@@ -125,6 +125,12 @@ function resolveAddress(value, field) {
   }
 
   if (family === 6) {
+    if (hasZone && zone.includes('\u0000')) {
+      throw new ConfigError(
+        field,
+        `${field} has an invalid IPv6 zone suffix: it must not contain a NUL byte`,
+      )
+    }
     if (hasZone && (zone.length === 0 || zone.includes('%'))) {
       throw new ConfigError(field, `${field} has an invalid IPv6 zone suffix`)
     }

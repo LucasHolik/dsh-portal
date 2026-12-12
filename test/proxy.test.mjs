@@ -395,6 +395,31 @@ test('drops hop-by-hop headers and headers named by Connection', {
   assert.equal(state.requests.length, 1)
 })
 
+test('drops the de facto Proxy-Connection header on the HTTP request path', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { origin, state } = await startOrigin(t, echoHeaders)
+  const proxy = await startProxy(t, origin)
+
+  const response = await rawRequest(
+    proxy.port,
+    'GET /proxy-connection HTTP/1.1\r\n' +
+      'Host: evil.example\r\n' +
+      'Connection: close\r\n' +
+      'Proxy-Connection: keep-alive\r\n' +
+      'X-End-To-End: kept\r\n' +
+      '\r\n',
+  )
+
+  assert.match(response.statusLine, / 200 /)
+  const raw = response.raw.slice(response.raw.indexOf('\r\n\r\n') + 4)
+  const seen = JSON.parse(raw).headers
+
+  assert.equal(seen['proxy-connection'], undefined)
+  assert.equal(seen['x-end-to-end'], 'kept')
+  assert.equal(state.requests.length, 1)
+})
+
 test('an absolute-form request line cannot redirect the dial target', {
   timeout: TEST_TIMEOUT_MS,
 }, async (t) => {

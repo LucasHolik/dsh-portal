@@ -147,6 +147,14 @@ test('rejects a zone suffix on IPv4 and an empty IPv6 zone', () => {
   expectConfigError({ listeners: [{ address: 'fe80::1%', port: 3088 }] }, 'listeners[0].address')
 })
 
+test('rejects a NUL byte in an IPv6 zone suffix', () => {
+  const error = expectConfigError(
+    { listeners: [{ address: 'fe80::1%\u0000', port: 3088 }] },
+    'listeners[0].address',
+  )
+  assert.match(error.message, /NUL/)
+})
+
 test('rejects a missing or out-of-range port', () => {
   for (const port of [undefined, 0, 65536, 1.5, -1, '3088', NaN]) {
     const error = expectConfigError(
