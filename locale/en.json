@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH portal",
+    "description": "Serves the DeepSeek Harness Web GUI that is already running on this machine on the private-network listeners you choose, without a browser token, and optionally terminates TLS. Add at least one listener in the plugin configuration to start it.",
+    "detail": "docs/DETAIL.md"
+  }
+}

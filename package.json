@@ -1,6 +1,6 @@
 {
   "name": "dsh-portal",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Open your running DeepSeek Harness Web GUI from your phone or another machine: a tokenless loopback proxy plugin with optional native TLS.",
   "type": "module",
   "private": false,
@@ -10,8 +10,29 @@
     "type": "git",
     "url": "git+https://github.com/LucasHolik/dsh-portal.git"
   },
+  "exports": {
+    ".": "./src/index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs/DETAIL.md",
+    "docs/preview.svg",
+    "icon.svg"
+  ],
   "engines": {
-    "node": ">=24.9.0"
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   },
   "scripts": {
     "test": "node --test",
