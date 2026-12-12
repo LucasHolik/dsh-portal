@@ -372,6 +372,44 @@ async function startProxy(t, origin, sessionOverride) {
 }
 
 /**
+ * Start one listener through the plugin entry point, so the per-listener
+ * allowlist guard wraps the upgrade relay exactly as it does in the Host.
+ *
+ * @param {import('node:test').TestContext} t
+ * @param {string} origin
+ * @param {string[] | undefined} allow
+ * @returns {Promise<number>}
+ */
+async function startGuardedListener(t, origin, allow) {
+  const [port] = await freePorts(1)
+
+  /** @type {{ dispose: () => void }[]} */
+  const effects = []
+  const ctx = {
+    webServer: { getOrigin: () => origin },
+    connection: { authenticatedUrl: (baseUrl) => `${baseUrl}/exchange?token=${TOKEN}` },
+    /**
+     * @param {() => () => void} callback
+     * @returns {() => void}
+     */
+    effect(callback) {
+      const dispose = callback()
+      effects.push({ dispose })
+      return dispose
+    },
+  }
+
+  const listener =
+    allow === undefined ? { address: '127.0.0.1', port } : { address: '127.0.0.1', port, allow }
+  apply(ctx, { listeners: [listener] })
+
+  t.after(() => {
+    for (const effect of effects.splice(0).reverse()) effect.dispose()
+  })
+  return port
+}
+
+/**
  * @param {import('node:net').Server} server
  * @returns {Promise<number>}
  */
@@ -870,5 +908,67 @@ test('wires the relay onto each configured listener', { timeout: TEST_TIMEOUT_MS
   } finally {
     client.socket.destroy()
     for (const effect of effects.splice(0).reverse()) effect.dispose()
+  }
+})
+
+test('denies an upgrade outside the allowlist with a raw 403 and no origin handshake', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const started = await startOrigin(t, (request, socket) => {
+    acceptUpgrade(socket, request)
+  })
+  const port = await startGuardedListener(t, started.origin, ['127.0.0.2'])
+
+  const client = await openUpgrade(port)
+  await client.tracked.waitFor((buffer) => buffer.includes('address not allowed'))
+
+  assert.equal(client.head.status, 403, client.head.statusLine)
+  assert.match(client.head.headers['content-type'] ?? '', /^text\/plain/)
+  assert.ok(!client.tracked.bytes.toString('latin1').includes(TOKEN))
+
+  await withTimeout(client.closed, 5000, 'the client socket did not close after the 403')
+  await delay(50)
+  assert.equal(started.state.upgrades.length, 0, 'the origin handshake was dialled')
+  assert.equal(started.state.exchangeCount, 0, 'the denied handshake started a token exchange')
+  await waitForNoConnections(started.server)
+})
+
+test('does not leave a client reset after a denied upgrade unhandled', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const started = await startOrigin(t, (request, socket) => {
+    acceptUpgrade(socket, request)
+  })
+  const port = await startGuardedListener(t, started.origin, ['127.0.0.2'])
+
+  const client = await openUpgrade(port)
+  await client.tracked.waitFor((buffer) => buffer.includes('address not allowed'))
+  assert.equal(client.head.status, 403, client.head.statusLine)
+
+  // Node removes its own socket error listener when it emits `upgrade`, so the
+  // guard must keep one attached until the socket closes.
+  client.socket.resetAndDestroy()
+
+  await withTimeout(client.closed, 5000, 'the client socket did not close after the reset')
+  // Give a late unhandled error the chance to surface before the test ends.
+  await delay(50)
+  assert.equal(started.state.upgrades.length, 0, 'the origin handshake was dialled')
+})
+
+test('allows an upgrade from a loopback client inside the allowlist', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const started = await startOrigin(t, (request, socket) => {
+    acceptUpgrade(socket, request)
+  })
+  const port = await startGuardedListener(t, started.origin, ['127.0.0.1'])
+
+  const client = await openUpgrade(port)
+  try {
+    assert.equal(client.head.status, 101, client.head.statusLine)
+    assert.equal(started.state.upgrades.length, 1)
+  } finally {
+    client.socket.destroy()
+    await client.closed
   }
 })

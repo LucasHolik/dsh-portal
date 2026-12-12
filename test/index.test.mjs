@@ -564,6 +564,46 @@ test('logs a retrying listener, keeps the Host up and recovers without a restart
   }
 })
 
+test('rejects an invalid allowlist before registering an effect', () => {
+  const ctx = createFakeContext()
+
+  for (const allow of [['localhost'], ['10.0.0.0/33'], ['fe80::1%en0'], []]) {
+    assert.throws(
+      () => apply(ctx, { listeners: [{ address: '127.0.0.1', port: 3088, allow }] }),
+      (error) => {
+        assert.ok(error instanceof ConfigError)
+        assert.match(error.field, /^listeners\[0\]\.allow/)
+        return true
+      },
+    )
+  }
+  assert.deepEqual(ctx.effects, [])
+})
+
+test('starts a listener with an allowlist and leaves a listener without one unrestricted', async () => {
+  const [guardedPort, openPort] = await freePorts(2)
+  const stub = await startStubOrigin()
+  const ctx = createFakeContext({ origin: stub.origin })
+
+  apply(ctx, {
+    listeners: [
+      { address: '127.0.0.1', port: guardedPort, allow: ['127.0.0.1'] },
+      { address: '127.0.0.1', port: openPort },
+    ],
+  })
+
+  try {
+    for (const port of [guardedPort, openPort]) {
+      const response = await get(port)
+      assert.equal(response.status, 200)
+      assert.equal(response.body, STUB_BODY)
+    }
+  } finally {
+    disposeEffects(ctx)
+    await closeQuietly(stub.server)
+  }
+})
+
 /**
  * @param {() => boolean} predicate
  * @param {string} description

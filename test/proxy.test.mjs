@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import test from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { createCookieSession } from '../src/cookie.js'
+import { apply } from '../src/index.js'
 import { createProxyHandler } from '../src/proxy.js'
 
 /** Per-test timeout, generous enough for a slow machine. */
@@ -152,6 +153,48 @@ async function startProxy(t, origin) {
 
   const address = /** @type {import('node:net').AddressInfo} */ (server.address())
   return { port: address.port, server, session }
+}
+
+/**
+ * Start one listener through the plugin entry point, so the source-address
+ * guard is wired exactly as the Host wires it, and dispose it after the test.
+ *
+ * @param {import('node:test').TestContext} t
+ * @param {string} origin
+ * @param {string[] | undefined} allow
+ * @returns {Promise<number>}
+ */
+async function startGuardedListener(t, origin, allow) {
+  const probe = createServer()
+  const address = await listen(probe, '127.0.0.1')
+  await closeQuietly(probe)
+
+  /** @type {{ dispose: () => void }[]} */
+  const effects = []
+  const ctx = {
+    webServer: { getOrigin: () => origin },
+    connection: { authenticatedUrl: (baseUrl) => `${baseUrl}/exchange?token=${TOKEN}` },
+    /**
+     * @param {() => () => void} callback
+     * @returns {() => void}
+     */
+    effect(callback) {
+      const dispose = callback()
+      effects.push({ dispose })
+      return dispose
+    },
+  }
+
+  const listener =
+    allow === undefined
+      ? { address: '127.0.0.1', port: address.port }
+      : { address: '127.0.0.1', port: address.port, allow }
+  apply(ctx, { listeners: [listener] })
+
+  t.after(() => {
+    for (const effect of effects.splice(0).reverse()) effect.dispose()
+  })
+  return address.port
 }
 
 /**
@@ -946,4 +989,47 @@ test('rewrites Host with brackets for an IPv6 loopback origin', {
   assert.equal(expected, `[::1]:${new URL(started.origin).port}`)
   assert.equal(seen.host, expected)
   assert.equal(seen.origin, undefined)
+})
+
+test('enforces the allowlist on the HTTP path before the origin is contacted', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { origin, state } = await startOrigin(t, echoHeaders)
+  const allowedPort = await startGuardedListener(t, origin, ['127.0.0.1'])
+  const deniedPort = await startGuardedListener(t, origin, ['127.0.0.2'])
+
+  const allowed = await requestProxy(allowedPort, { path: '/allowed' })
+  assert.equal(allowed.status, 200)
+  assert.equal(state.exchangeCount, 1)
+  assert.equal(state.requests.length, 1)
+
+  const denied = await requestProxy(deniedPort, {
+    path: '/denied',
+    headers: {
+      // The socket address is 127.0.0.1, so the guard must ignore both
+      // forwarding headers and deny the request.
+      'x-forwarded-for': '127.0.0.1',
+      forwarded: 'for=127.0.0.1;proto=http',
+    },
+  })
+
+  const body = denied.body.toString('utf8')
+  assert.equal(denied.status, 403)
+  assert.match(body, /address not allowed/)
+  assert.ok(!body.includes(TOKEN))
+  // Neither the proxy nor the origin saw the denied request, not even a token
+  // exchange.
+  assert.equal(state.exchangeCount, 1)
+  assert.equal(state.requests.length, 1)
+})
+
+test('a listener without an allowlist keeps the allow-all default', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { origin, state } = await startOrigin(t, echoHeaders)
+  const port = await startGuardedListener(t, origin, undefined)
+
+  const response = await requestProxy(port, { path: '/open' })
+  assert.equal(response.status, 200)
+  assert.equal(state.requests.length, 1)
 })

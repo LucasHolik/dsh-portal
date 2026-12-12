@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { BlockList, isIP } from 'node:net'
+import { createAllowGuard } from './allowlist.js'
 import { probeCompatibility } from './compat.js'
 import { ConfigError, resolveConfig } from './config.js'
 import { createCookieSession } from './cookie.js'
@@ -11,6 +12,9 @@ import { createProxyHandler } from './proxy.js'
 import { createUpgradeHandler } from './upgrade.js'
 
 export const inject = ['webServer', 'connection']
+
+/** The body of every allowlist refusal; it names no rule, token or cookie. */
+const DENIED_BODY = 'dsh-portal: address not allowed\n'
 
 /**
  * @typedef {object} PortalLogger
@@ -32,6 +36,7 @@ export const inject = ['webServer', 'connection']
  * @property {string} address Concrete IPv4 or IPv6 literal to bind.
  * @property {number} port Port to bind, 1 through 65535.
  * @property {{ certFile: string, keyFile: string }} [tls] Present to serve HTTPS.
+ * @property {string[]} [allow] Source addresses and CIDRs allowed to reach the listener.
  */
 
 /**
@@ -85,15 +90,28 @@ export function apply(ctx, config, tuning = {}) {
   const proxyHandler = createProxyHandler({ origin, session })
   const upgrade = createUpgradeHandler({ origin, session })
 
+  // Build one guard per listener before the effect exists. An omitted list
+  // returns the shared allow-all guard, so a listener without `allow` behaves
+  // exactly as before.
+  /** @type {Map<ListenerConfig, import('./allowlist.js').AllowGuard>} */
+  const allowGuards = new Map()
+  for (const listener of listeners) {
+    allowGuards.set(listener, createAllowGuard(listener.allow))
+  }
+
   ctx.effect(() => {
     const supervisor = createListenerSupervisor({
       listeners,
       logger: ctx.logger,
-      upgradeHandler: upgrade.handler,
       retryBaseMs: tuning?.retryBaseMs,
       retryMaxMs: tuning?.retryMaxMs,
       createServer: (listener) =>
-        createListenerServer(listener, tlsMaterial.get(listener), proxyHandler),
+        createListenerServer(
+          listener,
+          tlsMaterial.get(listener),
+          guardHttpHandler(proxyHandler, allowGuards.get(listener)),
+          guardUpgradeHandler(upgrade.handler, allowGuards.get(listener)),
+        ),
     })
 
     return () => {
@@ -203,25 +221,131 @@ function stripBrackets(hostname) {
 }
 
 /**
+ * Wrap the HTTP proxy so a request outside the listener's allowlist is answered
+ * with a short, token-free `403` before the proxy sees it. The allow-all guard
+ * makes this a pass-through for a listener that omits `allow`.
+ *
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @param {import('./allowlist.js').AllowGuard} guard
+ * @returns {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void}
+ */
+function guardHttpHandler(handler, guard) {
+  return function guardedHttp(request, response) {
+    if (guard.allows(request.socket.remoteAddress)) {
+      handler(request, response)
+      return
+    }
+    denyHttp(request, response)
+  }
+}
+
+/**
+ * Wrap the upgrade relay so a handshake outside the listener's allowlist gets a
+ * raw `403` and the socket closes, without dialling the origin or leaving an
+ * unhandled error behind (B-004, E-021).
+ *
+ * @param {UpgradeHandler} handler
+ * @param {import('./allowlist.js').AllowGuard} guard
+ * @returns {UpgradeHandler}
+ */
+function guardUpgradeHandler(handler, guard) {
+  return function guardedUpgrade(request, socket, head) {
+    if (guard.allows(socket.remoteAddress)) {
+      handler(request, socket, head)
+      return
+    }
+    denyUpgrade(socket)
+  }
+}
+
+/**
+ * Answer a denied HTTP request. The body names no rule, token or cookie, and
+ * the request is drained so its socket is not held open. Error absorbers keep a
+ * client abort from becoming an unhandled event on either stream.
+ *
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ */
+function denyHttp(request, response) {
+  request.on('error', absorbError)
+  response.on('error', absorbError)
+  request.resume()
+
+  if (response.headersSent || response.writableEnded || response.destroyed) {
+    if (!response.writableEnded) response.destroy()
+    return
+  }
+
+  try {
+    response.writeHead(403, {
+      'content-type': 'text/plain; charset=utf-8',
+      'content-length': Buffer.byteLength(DENIED_BODY),
+      'cache-control': 'no-store',
+    })
+    response.end(DENIED_BODY)
+  } catch {
+    response.destroy()
+  }
+}
+
+/**
+ * Answer a denied upgrade with a raw `403` and close the socket. Node removes
+ * its own socket error listener when it emits `upgrade`, so one is kept until
+ * the socket closes: a reset after this refusal must never exit the Host.
+ *
+ * @param {import('node:stream').Duplex} socket
+ */
+function denyUpgrade(socket) {
+  if (socket.destroyed) return
+
+  socket.on('error', absorbError)
+  socket.once('close', () => socket.off('error', absorbError))
+
+  const head =
+    'HTTP/1.1 403 Forbidden\r\n' +
+    'content-type: text/plain; charset=utf-8\r\n' +
+    `content-length: ${Buffer.byteLength(DENIED_BODY)}\r\n` +
+    'cache-control: no-store\r\n' +
+    'connection: close\r\n' +
+    '\r\n'
+
+  try {
+    socket.end(`${head}${DENIED_BODY}`)
+  } catch {
+    destroyQuietly(socket)
+  }
+}
+
+/**
  * Build one server for one attempt. The HTTPS server is constructed from the
- * already validated in-memory material, never from the file paths.
+ * already validated in-memory material, never from the file paths. The upgrade
+ * relay is attached per listener because each listener has its own allowlist
+ * guard.
  *
  * @param {ListenerConfig} listener
  * @param {{ cert: Buffer, key: Buffer } | undefined} material
  * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @param {UpgradeHandler} upgradeHandler
  * @returns {import('node:http').Server}
  */
-function createListenerServer(listener, material, handler) {
-  if (material === undefined) return createHttpServer(handler)
-
-  try {
-    return createHttpsServer(material, handler)
-  } catch (cause) {
-    throw new Error(
-      `dsh-portal: cannot create an HTTPS listener from TLS certificate file ${listener.tls?.certFile} and TLS key file ${listener.tls?.keyFile}: ${describeError(cause)}`,
-      { cause },
-    )
+function createListenerServer(listener, material, handler, upgradeHandler) {
+  /** @type {import('node:http').Server} */
+  let server
+  if (material === undefined) {
+    server = createHttpServer(handler)
+  } else {
+    try {
+      server = createHttpsServer(material, handler)
+    } catch (cause) {
+      throw new Error(
+        `dsh-portal: cannot create an HTTPS listener from TLS certificate file ${listener.tls?.certFile} and TLS key file ${listener.tls?.keyFile}: ${describeError(cause)}`,
+        { cause },
+      )
+    }
   }
+
+  server.on('upgrade', upgradeHandler)
+  return server
 }
 
 /**
@@ -306,4 +430,24 @@ function readTlsFile(file, label) {
  */
 function describeError(error) {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Swallow an error that a denial path has already handled, so a late client
+ * reset cannot become an unhandled event.
+ */
+function absorbError() {}
+
+/**
+ * Destroy a stream without letting teardown raise an error.
+ *
+ * @param {{ destroy?: () => void } | null | undefined} stream
+ */
+function destroyQuietly(stream) {
+  if (stream === null || stream === undefined) return
+  try {
+    stream.destroy?.()
+  } catch {
+    // The stream is already gone; there is nothing left to release.
+  }
 }

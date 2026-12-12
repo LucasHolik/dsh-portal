@@ -361,3 +361,31 @@ test('the status snapshot exposes only the configured endpoint and last error', 
 
   assert.equal(supervisor.status()[0].state, 'closed')
 })
+
+test('the status snapshot copies each configured allowlist', async () => {
+  const allow = ['127.0.0.1', 'fd7a:115c:a1e0::/48']
+  const supervisor = createListenerSupervisor({
+    listeners: [{ address: '127.0.0.1', port: 3088, allow }],
+    createServer: () => createFailingServer(errno('EINVAL', 'invalid argument')),
+    retryBaseMs: 10,
+    retryMaxMs: 20,
+  })
+
+  try {
+    await waitFor(() => supervisor.status()[0].state === 'failed', 'the failed state')
+
+    const snapshot = supervisor.status()
+    assert.deepEqual(snapshot[0].allow, allow)
+
+    // The snapshot owns its array, so a reader cannot change the configuration
+    // the supervisor will report next time.
+    const copy = snapshot[0].allow
+    assert.ok(copy)
+    assert.notEqual(copy, allow)
+    copy.push('10.0.0.0/8')
+    assert.deepEqual(supervisor.status()[0].allow, allow)
+    assert.ok(!JSON.stringify(supervisor.status()).includes('10.0.0.0/8'))
+  } finally {
+    supervisor.close()
+  }
+})

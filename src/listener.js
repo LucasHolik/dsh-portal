@@ -14,6 +14,8 @@
  * @property {number} port Configured port.
  * @property {ListenerState} state Current lifecycle state.
  * @property {{ code: string | null, message: string } | null} lastError Last failed attempt, or null.
+ * @property {string[]} [allow] Configured source-address allowlist, copied for
+ *   the reader. Absent when the listener allows every address.
  */
 
 /**
@@ -24,6 +26,7 @@
  * @typedef {object} ListenerIdentity
  * @property {string} address
  * @property {number} port
+ * @property {string[]} [allow] Configured allowlist, if any.
  */
 
 /**
@@ -232,20 +235,30 @@ export function createListenerSupervisor({
 
   /**
    * A fresh snapshot with no server, timer, TLS material or logger in it. Each
-   * caller receives its own copy, so a reader cannot mutate the supervisor.
+   * caller receives its own copy, so a reader cannot mutate the supervisor or
+   * the configured allowlist.
    *
    * @returns {ListenerStatus[]}
    */
   function status() {
-    return records.map((record) => ({
-      address: record.listener.address,
-      port: record.listener.port,
-      state: record.state,
-      lastError:
-        record.lastError === null
-          ? null
-          : { code: record.lastError.code, message: record.lastError.message },
-    }))
+    return records.map((record) => {
+      /** @type {ListenerStatus} */
+      const snapshot = {
+        address: record.listener.address,
+        port: record.listener.port,
+        state: record.state,
+        lastError:
+          record.lastError === null
+            ? null
+            : { code: record.lastError.code, message: record.lastError.message },
+      }
+
+      // Only a configured list appears, so an omitted allowlist stays out of
+      // the snapshot and the panel can read its absence as "allow every
+      // address". The copy keeps a reader from changing the configuration.
+      if (Array.isArray(record.listener.allow)) snapshot.allow = [...record.listener.allow]
+      return snapshot
+    })
   }
 
   /**
