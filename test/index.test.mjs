@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { CompatibilityError, TESTED_DSH_RANGE } from '../src/compat.js'
 import { ConfigError } from '../src/config.js'
 import { apply } from '../src/index.js'
 
@@ -386,3 +387,217 @@ test('logs a bind failure without crashing the Host', async () => {
     await closeQuietly(blocker)
   }
 })
+
+test('rejects a listener that targets the captured origin before registering an effect', async () => {
+  const [port, otherPort] = await freePorts(2)
+  const cases = [
+    { origin: `http://127.0.0.1:${port}`, address: '127.0.0.1' },
+    { origin: `http://[::1]:${port}`, address: '0:0:0:0:0:0:0:1' },
+    { origin: `http://[::ffff:127.0.0.1]:${port}`, address: '127.0.0.1' },
+    { origin: `http://localhost:${port}`, address: '127.0.0.1' },
+  ]
+
+  for (const { origin, address } of cases) {
+    const ctx = createFakeContext({ origin })
+    assert.throws(
+      () =>
+        apply(ctx, {
+          listeners: [
+            { address: '127.0.0.1', port: otherPort },
+            { address, port },
+          ],
+        }),
+      (error) => {
+        assert.ok(error instanceof ConfigError)
+        assert.equal(error.field, 'listeners[1]')
+        assert.match(error.message, /listeners\[1\]/)
+        return true
+      },
+    )
+    assert.deepEqual(ctx.effects, [])
+  }
+
+  await expectRefused(otherPort)
+})
+
+test('fails activation with a named compatibility error when the Host contract is missing', async () => {
+  const [port] = await freePorts(1)
+
+  const missingOrigin = createFakeContext()
+  missingOrigin.webServer = {}
+  assert.throws(
+    () => apply(missingOrigin, { listeners: [{ address: '127.0.0.1', port }] }),
+    (error) => {
+      assert.ok(error instanceof CompatibilityError)
+      assert.equal(error.name, 'CompatibilityError')
+      assert.match(error.message, /ctx\.webServer\.getOrigin/)
+      assert.ok(error.message.includes(TESTED_DSH_RANGE))
+      assert.ok(!error.message.includes(TOKEN), 'the compatibility error must not carry the token')
+      return true
+    },
+  )
+  assert.deepEqual(missingOrigin.effects, [])
+
+  const missingAuthenticatedUrl = createFakeContext()
+  missingAuthenticatedUrl.connection = {}
+  assert.throws(
+    () => apply(missingAuthenticatedUrl, { listeners: [{ address: '127.0.0.1', port }] }),
+    (error) => {
+      assert.ok(error instanceof CompatibilityError)
+      assert.match(error.message, /ctx\.connection\.authenticatedUrl/)
+      return true
+    },
+  )
+  assert.deepEqual(missingAuthenticatedUrl.effects, [])
+  await expectRefused(port)
+})
+
+test('a configuration error wins over a missing Host contract', () => {
+  const ctx = createFakeContext()
+  ctx.webServer = {}
+
+  assert.throws(
+    () => apply(ctx, { listeners: [{ address: '0.0.0.0', port: 3088 }] }),
+    (error) => {
+      assert.ok(error instanceof ConfigError)
+      assert.equal(error.field, 'listeners[0].address')
+      return true
+    },
+  )
+  assert.deepEqual(ctx.effects, [])
+})
+
+test('a Host compatibility failure wins over a missing TLS file', () => {
+  const ctx = createFakeContext()
+  ctx.connection = {}
+
+  assert.throws(
+    () =>
+      apply(ctx, {
+        listeners: [
+          { address: '127.0.0.1', port: 3088, tls: { certFile, keyFile: missingKeyFile } },
+        ],
+      }),
+    (error) => {
+      assert.ok(error instanceof CompatibilityError)
+      assert.match(error.message, /authenticatedUrl/)
+      return true
+    },
+  )
+  assert.deepEqual(ctx.effects, [])
+})
+
+test('logs a retrying listener, keeps the Host up and recovers without a restart', async () => {
+  const [port, otherPort] = await freePorts(2)
+  const blocker = createServer()
+  await listen(blocker, '127.0.0.1', port)
+
+  const stub = await startStubOrigin()
+  /** @type {{ level: string, message: string }[]} */
+  const entries = []
+  const logger = {
+    /** @param {string} message */
+    info(message) {
+      entries.push({ level: 'info', message })
+    },
+    /** @param {...unknown} args */
+    warn(...args) {
+      entries.push({ level: 'warn', message: String(args[0]) })
+    },
+    /** @param {string} message */
+    error(message) {
+      entries.push({ level: 'error', message })
+    },
+  }
+  const ctx = createFakeContext({ origin: stub.origin, logger })
+
+  try {
+    apply(
+      ctx,
+      {
+        listeners: [
+          { address: '127.0.0.1', port },
+          { address: '127.0.0.1', port: otherPort },
+        ],
+      },
+      { retryBaseMs: 10, retryMaxMs: 20 },
+    )
+    assert.equal(ctx.effects.length, 1)
+
+    await waitFor(
+      () =>
+        entries.some(
+          (entry) =>
+            entry.level === 'warn' &&
+            entry.message.includes('retrying') &&
+            entry.message.includes(`127.0.0.1:${port}`) &&
+            entry.message.includes('EADDRINUSE'),
+        ),
+      'the retrying warning',
+    )
+
+    // The other listener keeps serving while the first one retries.
+    const healthy = await waitForResponse(otherPort, 200)
+    assert.equal(healthy.body, STUB_BODY)
+
+    await closeQuietly(blocker)
+    const recovered = await waitForResponse(port, 200)
+    assert.equal(recovered.body, STUB_BODY)
+
+    assert.ok(
+      entries.some(
+        (entry) =>
+          entry.level === 'info' &&
+          entry.message.includes(`127.0.0.1:${port}`) &&
+          entry.message.includes('listening'),
+      ),
+      'reaching listening should be logged',
+    )
+
+    const text = entries.map((entry) => entry.message).join('\n')
+    assert.ok(!text.includes(TOKEN), 'no log may carry the token')
+    assert.ok(!/cookie/i.test(text), 'no log may carry a cookie')
+  } finally {
+    disposeEffects(ctx)
+    await closeQuietly(blocker)
+    await closeQuietly(stub.server)
+  }
+})
+
+/**
+ * @param {() => boolean} predicate
+ * @param {string} description
+ * @param {number} [timeoutMs]
+ * @returns {Promise<void>}
+ */
+async function waitFor(predicate, description, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await delay(5)
+  }
+  assert.fail(`timed out waiting for ${description}`)
+}
+
+/**
+ * @param {number} port
+ * @param {number} status
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ status: number | undefined, headers: import('node:http').IncomingHttpHeaders, body: string }>}
+ */
+async function waitForResponse(port, status, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs
+  /** @type {unknown} */
+  let last
+  while (Date.now() < deadline) {
+    try {
+      const response = await get(port)
+      if (response.status === status) return response
+      last = new Error(`port ${port} answered ${response.status}`)
+    } catch (error) {
+      last = error
+    }
+    await delay(10)
+  }
+  throw last ?? new Error(`no response with status ${status} from port ${port}`)
+}

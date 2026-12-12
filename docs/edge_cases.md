@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 2 is complete; entries marked for later phases remain open.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is in progress: Part 1 (retry, self-proxy rejection and the compatibility probe) is approved; the allowlist and the panel remain.
 
 ## Listener
 
@@ -10,7 +10,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener reports a clear error naming the address and port, and either retries with back-off or leaves the Host running without that listener.
 
-**Status**: not handled (planned for Phase 3).
+**Status**: handled by `retries a held port and reaches listening once it is released` and `backs off exponentially, caps the delay and resets after a success` in `test/listener.test.mjs`, and by `logs a retrying listener, keeps the Host up and recovers without a restart` in `test/index.test.mjs` (Phase 3, Part 1). The first failure still logs one warning and the listener retries indefinitely, capped at 30 s per D-011; a non-retryable error marks only that listener `failed` (`a non-retryable failure marks only that listener as failed`).
 
 ### E-002. The address does not exist yet, for example a tailnet address before Tailscale is up
 
@@ -18,7 +18,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener retries instead of failing the Host boot.
 
-**Status**: needs decision (D-004 covers defaults; retry policy is Phase 3).
+**Status**: handled by the same retry path for `EADDRNOTAVAIL`, `ENETDOWN` and `ENETUNREACH` (D-011; Phase 3, Part 1). The listener stays `retrying` at the 30 s cap until the address appears, and the status snapshot keeps the last error so the panel can show why it is down.
 
 ### E-003. The Host restarts and picks a different loopback port
 
@@ -26,7 +26,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the proxy discovers the new origin or refuses requests with a clear status instead of hanging.
 
-**Status**: not handled.
+**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only.
 
 ### E-004. A wildcard address is configured
 
@@ -126,7 +126,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
 
-**Status**: not handled.
+**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
 
 ### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
 
@@ -184,7 +184,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener keeps serving the material it read once at activation; a restart is required to pick up new material.
 
-**Status**: handled by `serves the activated certificate after the files are rotated and removed` in `test/tls.test.mjs` (Phase 1, Part 5). The test compares the peer certificate fingerprint after each step and would fail if the listener re-read the files.
+**Status**: handled by `serves the activated certificate after the files are rotated and removed` and `reads TLS material once at activation and reuses it across a retry` in `test/tls.test.mjs` (Phase 1, Part 5; Phase 3, Part 1). The tests compare the peer certificate fingerprint after each step and would fail if the listener re-read the files.
 
 ### E-014. Tailscale is running but `serve` is not configured
 
@@ -192,4 +192,4 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
 
-**Status**: not handled (Phase 3).
+**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README explains the symptom.

@@ -2,8 +2,11 @@ import { createPrivateKey, X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import { resolveConfig } from './config.js'
+import { BlockList, isIP } from 'node:net'
+import { probeCompatibility } from './compat.js'
+import { ConfigError, resolveConfig } from './config.js'
 import { createCookieSession } from './cookie.js'
+import { createListenerSupervisor } from './listener.js'
 import { createProxyHandler } from './proxy.js'
 import { createUpgradeHandler } from './upgrade.js'
 
@@ -11,7 +14,9 @@ export const inject = ['webServer', 'connection']
 
 /**
  * @typedef {object} PortalLogger
- * @property {(...args: unknown[]) => void} [warn]
+ * @property {(message: string) => void} [info]
+ * @property {(message: string) => void} [warn]
+ * @property {(message: string) => void} [error]
  */
 
 /**
@@ -30,24 +35,49 @@ export const inject = ['webServer', 'connection']
  */
 
 /**
+ * Internal retry tuning for tests. These values are not plugin configuration
+ * and are never read from a profile.
+ *
+ * @typedef {object} ActivationTuning
+ * @property {number} [retryBaseMs] First retry delay.
+ * @property {number} [retryMaxMs] Retry delay cap.
+ */
+
+/**
  * @typedef {(request: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => void} UpgradeHandler
  */
 
 /**
  * Cordis Host plugin entry point.
  *
- * The configuration is validated synchronously, before any effect is
- * registered, so an invalid listener cannot leave a half-started process. An
- * empty listener list starts nothing and registers nothing.
+ * The configuration is validated synchronously, then the Host contract is
+ * probed and the self-proxy check runs, all before any effect is registered.
+ * A listener that cannot bind is supervised by `src/listener.js`, so the Host
+ * stays up and a retryable failure recovers without a restart. An empty
+ * listener list starts nothing and registers nothing.
  *
  * @param {PortalContext} ctx
  * @param {unknown} config
+ * @param {ActivationTuning} [tuning] Internal retry delays for tests only.
  */
-export function apply(ctx, config) {
+export function apply(ctx, config, tuning = {}) {
   const { listeners } = resolveConfig(config)
   if (listeners.length === 0) return
 
-  const origin = ctx.webServer.getOrigin()
+  // The probe captures the origin, so every later step and every retry uses
+  // the same value even if the Host changes its mind in the meantime.
+  const origin = probeCompatibility(ctx)
+  rejectSelfProxy(listeners, origin)
+
+  // Read and validate the TLS pair once per listener, before the first server
+  // exists. Every attempt then builds its server from the same buffers, so a
+  // retry never touches the files (E-023).
+  /** @type {Map<ListenerConfig, { cert: Buffer, key: Buffer }>} */
+  const tlsMaterial = new Map()
+  for (const listener of listeners) {
+    if (listener.tls !== undefined) tlsMaterial.set(listener, readTlsPair(listener.tls))
+  }
+
   const session = createCookieSession({
     origin,
     authenticatedUrl: (url) => ctx.connection.authenticatedUrl(url),
@@ -56,84 +86,139 @@ export function apply(ctx, config) {
   const upgrade = createUpgradeHandler({ origin, session })
 
   ctx.effect(() => {
-    const servers = startListeners(listeners, ctx, proxyHandler, upgrade.handler)
+    const supervisor = createListenerSupervisor({
+      listeners,
+      logger: ctx.logger,
+      upgradeHandler: upgrade.handler,
+      retryBaseMs: tuning?.retryBaseMs,
+      retryMaxMs: tuning?.retryMaxMs,
+      createServer: (listener) =>
+        createListenerServer(listener, tlsMaterial.get(listener), proxyHandler),
+    })
+
     return () => {
       // Upgraded sockets are no longer tracked by the HTTP server, so the
       // relay must release them before the listeners close.
       upgrade.close()
-      for (const server of servers) closeServer(server)
+      supervisor.close()
     }
   }, 'dsh-portal.listeners')
 }
 
 /**
- * Create and start one server per listener. If a later listener fails, the
- * earlier ones are closed before the error propagates.
+ * Reject a listener that would bind the same endpoint the proxy dials.
+ * Addresses are compared in their canonical forms, including IPv4-mapped IPv6
+ * and the `localhost` spelling, so an equivalent spelling cannot slip past.
  *
  * @param {ListenerConfig[]} listeners
- * @param {PortalContext} ctx
- * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
- * @param {UpgradeHandler} upgradeHandler
- * @returns {import('node:http').Server[]}
+ * @param {string} origin Captured, validated Host origin.
+ * @throws {ConfigError} When `listeners[n]` targets the origin itself.
  */
-function startListeners(listeners, ctx, handler, upgradeHandler) {
-  /** @type {import('node:http').Server[]} */
-  const servers = []
+function rejectSelfProxy(listeners, origin) {
+  /** @type {URL} */
+  let originUrl
   try {
-    for (const listener of listeners) {
-      servers.push(startListener(listener, ctx, handler, upgradeHandler))
-    }
-    return servers
-  } catch (error) {
-    for (const server of servers) closeServer(server)
-    throw error
+    originUrl = new URL(origin)
+  } catch {
+    // The compatibility probe already rejected an unparseable origin.
+    return
+  }
+
+  const originPort =
+    originUrl.port === '' ? (originUrl.protocol === 'https:' ? 443 : 80) : Number(originUrl.port)
+
+  listeners.forEach((listener, index) => {
+    if (listener.port !== originPort) return
+    if (!addressesMatch(listener.address, originUrl.hostname)) return
+
+    const field = `listeners[${index}]`
+    throw new ConfigError(
+      field,
+      `${field} targets the Host origin ${originUrl.host}; the proxy cannot forward to itself`,
+    )
+  })
+}
+
+/**
+ * @param {string} bound Configured listener address.
+ * @param {string} hostname Origin hostname as returned by `URL`.
+ * @returns {boolean}
+ */
+function addressesMatch(bound, hostname) {
+  const listenerAddresses = unambiguousAddresses(stripZone(bound))
+  const originAddresses = unambiguousAddresses(stripBrackets(stripZone(hostname)))
+
+  return listenerAddresses.some((listenerAddress) =>
+    originAddresses.some((originAddress) => sameAddress(listenerAddress, originAddress)),
+  )
+}
+
+/**
+ * Expand the one hostname that may stand for either loopback address.
+ *
+ * @param {string} address
+ * @returns {string[]}
+ */
+function unambiguousAddresses(address) {
+  return address.toLowerCase() === 'localhost' ? ['127.0.0.1', '::1'] : [address]
+}
+
+/**
+ * Compare two literal addresses in one family. `BlockList` normalises IPv6
+ * spelling and treats an IPv4-mapped IPv6 address as its IPv4 counterpart.
+ *
+ * @param {string} left
+ * @param {string} right
+ * @returns {boolean}
+ */
+function sameAddress(left, right) {
+  const leftFamily = isIP(left)
+  const rightFamily = isIP(right)
+  if (leftFamily === 0 || rightFamily === 0) return left.toLowerCase() === right.toLowerCase()
+
+  try {
+    const block = new BlockList()
+    block.addAddress(left, leftFamily === 4 ? 'ipv4' : 'ipv6')
+    return block.check(right, rightFamily === 4 ? 'ipv4' : 'ipv6')
+  } catch {
+    return false
   }
 }
 
 /**
- * @param {ListenerConfig} listener
- * @param {PortalContext} ctx
- * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
- * @param {UpgradeHandler} upgradeHandler
- * @returns {import('node:http').Server}
+ * @param {string} address
+ * @returns {string}
  */
-function startListener(listener, ctx, handler, upgradeHandler) {
-  const server = listener.tls
-    ? createHttpsListener(listener.tls, handler)
-    : createHttpServer(handler)
-
-  // Upgrades are registered on the listener's own server, not on the Host's
-  // web server, because the Host's server owns a different address.
-  server.on('upgrade', upgradeHandler)
-
-  // An asynchronous listen failure is a per-listener problem: report it and
-  // leave the Host running. Retry is Phase 3 (E-001).
-  server.on('error', (error) => {
-    ctx.logger?.warn?.(
-      `dsh-portal: listener ${formatTarget(listener)} failed: ${describeError(error)}`,
-    )
-  })
-
-  server.listen({ host: listener.address, port: listener.port })
-  return server
+function stripZone(address) {
+  const index = address.indexOf('%')
+  return index === -1 ? address : address.slice(0, index)
 }
 
 /**
- * Read the TLS pair and build the HTTPS server from the in-memory material.
- * The pair is validated before the server exists, so a bad pair rejects this
- * listener instead of falling back to plain HTTP.
- *
- * @param {{ certFile: string, keyFile: string }} tls
- * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
- * @returns {import('node:https').Server}
+ * @param {string} hostname
+ * @returns {string}
  */
-function createHttpsListener(tls, handler) {
-  const material = readTlsPair(tls)
+function stripBrackets(hostname) {
+  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+}
+
+/**
+ * Build one server for one attempt. The HTTPS server is constructed from the
+ * already validated in-memory material, never from the file paths.
+ *
+ * @param {ListenerConfig} listener
+ * @param {{ cert: Buffer, key: Buffer } | undefined} material
+ * @param {(request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => void} handler
+ * @returns {import('node:http').Server}
+ */
+function createListenerServer(listener, material, handler) {
+  if (material === undefined) return createHttpServer(handler)
+
   try {
     return createHttpsServer(material, handler)
   } catch (cause) {
     throw new Error(
-      `dsh-portal: cannot create an HTTPS listener from TLS certificate file ${tls.certFile} and TLS key file ${tls.keyFile}: ${describeError(cause)}`,
+      `dsh-portal: cannot create an HTTPS listener from TLS certificate file ${listener.tls?.certFile} and TLS key file ${listener.tls?.keyFile}: ${describeError(cause)}`,
       { cause },
     )
   }
@@ -141,9 +226,9 @@ function createHttpsListener(tls, handler) {
 
 /**
  * Read the PEM material once, at activation, and prove the key belongs to the
- * certificate. The buffers are handed to the server, which never re-reads the
- * files. A missing or unreadable file names that file; empty content and a
- * mismatched pair name both, because either could be the culprit.
+ * certificate. The buffers are handed to every server attempt, which never
+ * re-reads the files. A missing or unreadable file names that file; empty
+ * content and a mismatched pair name both, because either could be the culprit.
  *
  * @param {{ certFile: string, keyFile: string }} tls
  * @returns {{ cert: Buffer, key: Buffer }}
@@ -213,27 +298,6 @@ function readTlsFile(file, label) {
     const reason = cause instanceof Error ? cause.message : String(cause)
     throw new Error(`dsh-portal: cannot read ${label} file ${file}: ${reason}`, { cause })
   }
-}
-
-/**
- * Close one server without waiting for open connections, so teardown cannot
- * hang on an event stream. `closeAllConnections` is available on both HTTP and
- * HTTPS servers in the supported Node versions.
- *
- * @param {import('node:http').Server} server
- */
-function closeServer(server) {
-  server.closeAllConnections?.()
-  server.close()
-}
-
-/**
- * @param {ListenerConfig} listener
- * @returns {string}
- */
-function formatTarget(listener) {
-  const host = listener.address.includes(':') ? `[${listener.address}]` : listener.address
-  return `${host}:${listener.port}`
 }
 
 /**

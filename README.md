@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 2 (packaging and installation) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Phase 3 (hardening) is next. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 3 (hardening) in progress, Part 1 approved.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. A listener that cannot bind now retries with exponential back-off instead of failing for the life of the process, the plugin rejects a listener that would proxy to itself, and it probes the Host contract at activation. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. The source-address allowlist and the status panel remain. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -10,6 +10,8 @@ Open the DeepSeek Harness Web GUI that is already running on your computer from 
 - Optionally terminates TLS itself from a certificate and key file, so the URL can be `https://` and the browser treats it as a normal secure origin. The pair is read once at activation, so a rotation needs a Host reload.
 - Authenticates on your behalf: it exchanges the process launch token for the owner cookie once and injects that cookie on forwarded requests, so a bookmarked URL keeps working with no token in the address bar.
 - Passes everything through unchanged, including the RPC channel, event streams, file attachments and WebSocket upgrades, because it proxies the live server rather than reimplementing it.
+- Retries a listener that cannot bind yet, for example a tailnet address that Tailscale has not brought up, with indefinite exponential back-off from 1 s to a 30 s cap, and keeps the Host running when a listener fails for good, so a bind failure no longer needs a Host restart.
+- Checks the Host contract at activation, so a changed DSH release fails with a message naming the missing service and the tested DSH range instead of an obscure error, and refuses a listener that would target the Host origin itself.
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
@@ -77,9 +79,9 @@ For a phone, the two usual setups are:
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).
-- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007), and the activation compatibility probe is still Phase 3.
-- A listener that cannot bind logs a warning and leaves the Host running; it does not retry with back-off. A tailnet address that is not up yet therefore needs a Host restart (Phase 3, E-001 and E-002).
-- There is no status surface and no source-address allowlist yet (Phase 3).
+- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007). The activation probe gives a named error when a service is missing or changed, but it cannot repair a changed contract.
+- A listener that cannot bind retries indefinitely at up to 30 s intervals, so a permanently held port or a missing address stays `retrying` and is reported only in the logs until the status panel lands (E-001 and E-002).
+- There is no status surface and no source-address allowlist yet (Phase 3, Parts 2 and 3).
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
 - The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
 - The plugin manager card was checked through its installed title, description, detail document and icon resources, not in a browser, so its rendered appearance is unverified.
