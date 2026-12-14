@@ -286,7 +286,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the smoke still installs the plugin and proves the Host paths, and reports which install shape it used.
 
-**Status**: handled by the helper's documented insert-row fallback. The compat run reports `install=insert` and still proves retry, status and proxy; the bundle install path was proved locally with the desktop CLI. The README install command still assumes pnpm is available, which is DSH's own requirement; the release documentation should mention it.
+**Status**: handled by the helper's documented insert-row fallback. The compat run reports `install=insert` and still proves retry, status and proxy; the bundle install path was proved locally with the desktop CLI. The README now states that `dsh plugin add` forwards to pnpm and that pnpm must be installed for a bundle install, and `docs/RELEASING.md` repeats the requirement for the release check.
 
 ### E-039. The e2e workflow cannot be dispatched before it is on the default branch
 

@@ -106,6 +106,8 @@ None. The Phase 4 decisions D-014 to D-019 are closed below.
 
 **Decided by**: the user, 2026-12-14.
 
+**Superseded by**: D-020 for the job-gating rule, because `0.2.3-alpha.4` removed the Host contract the plugin needs. The declared range and the requirement to test before widening still stand.
+
 ### D-018. Should the real-Host end-to-end check run in CI?
 
 **Question**: should the opt-in `test/e2e.test.mjs` run in a hosted job, or stay local?
