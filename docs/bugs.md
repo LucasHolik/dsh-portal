@@ -2,19 +2,21 @@
 
 ## Open
 
-### B-008. The release commit fails CI because the package test pins the version
+None.
 
-**Description**: `test/package.test.mjs` asserts that `package.json` version is exactly `0.1.0`. `user-scripts/release.mjs` runs the gates before `npm version`, then commits only `package.json` and `package-lock.json`. The release commit therefore carries a version that the merged test rejects, so `npm test` is red on the release commit locally and in CI even though every gate passed before the bump.
+## Fixed
 
-**Steps to reproduce**: on a clean `main`, run `user-scripts/release.sh 0.2.0` in a disposable clone; after the release commit, run `npm test`. It fails at the version assertion in `test/package.test.mjs`.
+### B-008. The release commit failed CI because the package test pinned the version
 
-**Severity**: high (blocks a clean release; no data loss)
+**Description**: `test/package.test.mjs` asserted that `package.json` version is exactly `0.1.0`. `user-scripts/release.mjs` ran the gates before `npm version`, then committed only `package.json` and `package-lock.json`. The release commit therefore carried a version that the merged test rejected, so `npm test` was red on the release commit locally and in CI even though every gate passed before the bump.
+
+**Steps to reproduce**: on a clean `main`, run `user-scripts/release.sh 0.2.0` in a disposable clone; after the release commit, run `npm test`. It failed at the version assertion in `test/package.test.mjs`.
+
+**Severity**: high (blocked a clean release; no data loss)
 
 **Location**: `test/package.test.mjs` version assertion; `user-scripts/release.mjs` `runGates` and `bumpAndCommit`
 
-**Status**: open. Planned for Phase 5, Part 3: assert a strict `X.Y.Z` version and agreement with the lockfile instead of the literal `0.1.0`, run the gates again after the bump before committing, and prove a bump of a disposable copy with the real suite stays green. The merged test change needs the user's approval.
-
-## Fixed
+**Status**: fixed in Phase 5, Part 3. `test/package.test.mjs` now asserts a strict `X.Y.Z` version and agreement with both lockfile version fields instead of the literal `0.1.0`. `user-scripts/release.mjs` runs the gates again after the version bump and before the release commit, and restores the two version files when the bump or a post-bump gate fails. Regression tests: `keeps a strict X.Y.Z version that agrees with the lockfile` in `test/package.test.mjs`; `leaves no release commit when the version bump fails`, `leaves no release commit when a gate fails after the version bump` and `a disposable release commit with a bumped version passes the post-bump checks` in `test/release.test.mjs`; the existing disposable-clone release test now expects the post-bump gates.
 
 ### B-009. Activation probed `webserver/entry-url` before the 0.3 token provider registered its listener
 

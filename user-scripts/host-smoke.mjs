@@ -15,6 +15,10 @@
  *   supported
  *           print the newest published `@deepseek-ai/dsh` that satisfies the
  *           `engines.dsh` range declared in package.json.
+ *   floor   print the declared inclusive floor of that range.
+ *   probe   print the newest published `@deepseek-ai/dsh` newer than the
+ *           supported range and outside it, or `none` when every published
+ *           release is inside the range.
  *
  * The launch token and the boot URL never reach stdout, a file, a summary or a
  * commit: the Host output is filtered before it is printed, the token is kept
@@ -23,7 +27,7 @@
  * Windows and Linux.
  *
  * Usage:
- *   node user-scripts/host-smoke.mjs [--mode smoke|e2e|latest|supported]
+ *   node user-scripts/host-smoke.mjs [--mode smoke|e2e|latest|supported|floor|probe]
  *        [--dsh <executable-or-js-entry>] [--dsh-prefix <npm-prefix>]
  *        [--repo <checkout>] [--work-dir <parent>] [--timeout <ms>] [--keep]
  *
@@ -67,11 +71,14 @@ const ROW_ID = 'dsh-portal'
 /** The scoped package name a bundle install records in the profile. */
 const PACKAGE_NAME = '@lucasholik/dsh-portal'
 
-/** The package whose newest 0.2.x release the matrix installs. */
+/** The package whose published releases the compatibility selectors pick from. */
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 
 /** The registry document for `DSH_PACKAGE`; no other network source is read. */
 const REGISTRY_URL = `https://registry.npmjs.org/${encodeURIComponent(DSH_PACKAGE)}`
+
+/** The token-free stdout value when no published release is above the range. */
+export const PROBE_NONE = 'none'
 
 /** How long the Host may take to print its launch URL. */
 const BOOT_TIMEOUT_MS = 120_000
@@ -92,7 +99,7 @@ const EXIT_GRACE_MS = 5_000
 const OUTPUT_LIMIT = 200_000
 
 /**
- * @typedef {'smoke' | 'e2e' | 'latest' | 'supported'} Mode
+ * @typedef {'smoke' | 'e2e' | 'latest' | 'supported' | 'floor' | 'probe'} Mode
  */
 
 /**
@@ -158,8 +165,15 @@ function parseArgs(argv) {
 
     switch (argument) {
       case '--mode':
-        if (value !== 'smoke' && value !== 'e2e' && value !== 'latest' && value !== 'supported') {
-          throw new Error('--mode must be smoke, e2e, latest or supported')
+        if (
+          value !== 'smoke' &&
+          value !== 'e2e' &&
+          value !== 'latest' &&
+          value !== 'supported' &&
+          value !== 'floor' &&
+          value !== 'probe'
+        ) {
+          throw new Error('--mode must be smoke, e2e, latest, supported, floor or probe')
         }
         options.mode = value
         index += 1
@@ -216,9 +230,11 @@ function requireValue(argument, value) {
 function printUsage() {
   console.log(`usage: node user-scripts/host-smoke.mjs [options]
 
-  --mode <smoke|e2e|latest|supported>  what to run (default: smoke)
+  --mode <smoke|e2e|latest|supported|floor|probe>  what to run (default: smoke)
                              latest: newest published 0.2.x DSH
                              supported: newest DSH satisfying engines.dsh
+                             floor: declared inclusive floor of engines.dsh
+                             probe: newest DSH above the supported range, or none
   --dsh <path>               DSH CLI executable or its JS entry point
   --dsh-prefix <dir>         npm prefix whose node_modules holds @deepseek-ai/dsh
   --repo <dir>               checkout to install and to run the e2e test from
@@ -340,21 +356,19 @@ function parseDshRange(range) {
  * Return whether `version` satisfies every comparator in `range`, so bound
  * releases are inclusive or exclusive exactly as declared.
  *
- * Pre-releases follow npm's rule for `engines`: a pre-release satisfies the
- * range only when one comparator names a pre-release of the same
- * `major.minor.patch`. Without that rule `0.3.0-rc.2` would slip under
- * `<0.3.0` merely because a pre-release sorts below its own release.
+ * Matching follows the DSH resolver, which calls
+ * `semver.satisfies(version, range, { includePrerelease: true })`: pre-releases
+ * inside the comparator bounds satisfy the range like releases, so
+ * `0.3.0-rc.2` is inside `>=0.2.2-rc.5 <0.4.0`.
  *
  * @param {string} version
  * @param {string} range
  * @returns {boolean}
  */
 export function satisfiesDshRange(version, range) {
-  const parsed = parseVersion(version)
-  if (parsed === null) throw new Error(`"${version}" is not a semantic version`)
+  if (parseVersion(version) === null) throw new Error(`"${version}" is not a semantic version`)
 
   const comparators = parseDshRange(range)
-  if (parsed.pre.length > 0 && !allowsPrerelease(parsed, comparators)) return false
 
   return comparators.every(({ operator, version: bound }) => {
     const order = compareVersions(version, bound)
@@ -376,30 +390,10 @@ export function satisfiesDshRange(version, range) {
 }
 
 /**
- * npm's pre-release gate: a pre-release is admissible only when a comparator
- * names a pre-release of the same `major.minor.patch`.
- *
- * @param {{ major: number, minor: number, patch: number, pre: string[] }} version
- * @param {{ operator: string, version: string }[]} comparators
- * @returns {boolean}
- */
-function allowsPrerelease(version, comparators) {
-  return comparators.some(({ version: bound }) => {
-    const parsed = parseVersion(bound)
-    return (
-      parsed !== null &&
-      parsed.pre.length > 0 &&
-      parsed.major === version.major &&
-      parsed.minor === version.minor &&
-      parsed.patch === version.patch
-    )
-  })
-}
-
-/**
  * Pick the newest published release that satisfies `range`. Pre-releases are
- * considered under npm's `engines` rule, and a newer release outside the range
- * is skipped rather than treated as the answer.
+ * considered with the same `includePrerelease` semantics as the DSH resolver,
+ * and a newer release outside the range is skipped rather than treated as the
+ * answer.
  *
  * @param {string[]} versions
  * @param {string} range
@@ -413,6 +407,53 @@ export function pickNewestSupported(versions, range) {
   for (const version of versions) {
     if (parseVersion(version) === null) continue
     if (!satisfiesDshRange(version, range)) continue
+    if (newest === null || compareVersions(version, newest) > 0) newest = version
+  }
+  return newest
+}
+
+/**
+ * Return the declared inclusive lower bound of `range`, which is the floor the
+ * compatibility matrix must test. A range without an inclusive lower bound is
+ * refused rather than guessed.
+ *
+ * @param {string} range
+ * @returns {string}
+ */
+export function declaredFloor(range) {
+  const comparators = parseDshRange(range)
+  let floor = null
+  for (const { operator, version } of comparators) {
+    if (operator !== '>=') continue
+    if (floor === null || compareVersions(version, floor) > 0) floor = version
+  }
+  if (floor === null) {
+    throw new Error(
+      `the declared DSH range "${String(range).trim()}" has no inclusive lower bound (>=) to use as the floor`,
+    )
+  }
+  return floor
+}
+
+/**
+ * Pick the newest published release above the supported range: newer than the
+ * newest release that satisfies `range` and itself outside it. Returns null
+ * when every published release is inside the range (or no release satisfies
+ * it), so the probe has nothing to install.
+ *
+ * @param {string[]} versions
+ * @param {string} range
+ * @returns {string | null}
+ */
+export function pickNewestProbe(versions, range) {
+  const supported = pickNewestSupported(versions, range)
+  if (supported === null) return null
+
+  let newest = null
+  for (const version of versions) {
+    if (parseVersion(version) === null) continue
+    if (compareVersions(version, supported) <= 0) continue
+    if (satisfiesDshRange(version, range)) continue
     if (newest === null || compareVersions(version, newest) > 0) newest = version
   }
   return newest
@@ -484,6 +525,17 @@ async function fetchNewestSupported(range) {
     throw new Error(`the npm registry lists no @deepseek-ai/dsh release satisfying ${range}`)
   }
   return newest
+}
+
+/**
+ * Fetch the registry document and return the newest release above the declared
+ * `engines.dsh` range, or null when none exists.
+ *
+ * @param {string} range
+ * @returns {Promise<string | null>}
+ */
+async function fetchNewestProbe(range) {
+  return pickNewestProbe(await fetchPublishedVersions(), range)
 }
 
 /**
@@ -1321,12 +1373,22 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   }
 
-  if (options.mode === 'latest' || options.mode === 'supported') {
+  if (
+    options.mode === 'latest' ||
+    options.mode === 'supported' ||
+    options.mode === 'floor' ||
+    options.mode === 'probe'
+  ) {
     try {
-      const version =
-        options.mode === 'latest'
-          ? await fetchLatest02x()
-          : await fetchNewestSupported(readDshRange())
+      let version
+      if (options.mode === 'latest') {
+        version = await fetchLatest02x()
+      } else {
+        const range = readDshRange()
+        if (options.mode === 'supported') version = await fetchNewestSupported(range)
+        else if (options.mode === 'floor') version = declaredFloor(range)
+        else version = (await fetchNewestProbe(range)) ?? PROBE_NONE
+      }
       console.log(version)
       return 0
     } catch (error) {

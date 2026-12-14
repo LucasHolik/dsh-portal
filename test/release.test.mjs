@@ -3,16 +3,19 @@ import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 const repositoryUrl = new URL('..', import.meta.url)
 
@@ -144,6 +147,12 @@ const behaviouralSkip =
     ? 'release.bat is checked statically and delegates to the shared engine; the disposable-clone run uses release.sh on POSIX'
     : false
 
+const proofSkip =
+  behaviouralSkip ||
+  (process.env.DSH_PORTAL_RELEASE_PROOF_CHILD === '1'
+    ? 'the disposable-copy proof does not recurse into its own copy'
+    : false)
+
 /**
  * @param {string} command
  * @param {string[]} args
@@ -172,6 +181,10 @@ if (args[0] === 'publish') {
 }
 
 if (args[0] === 'version') {
+  if (process.env.RELEASE_TEST_FAIL_BUMP === '1') {
+    process.stderr.write('fake npm: version bump failed\\n')
+    process.exit(98)
+  }
   const version = args[1]
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
   manifest.version = version
@@ -182,6 +195,15 @@ if (args[0] === 'version') {
     lock.packages[''].version = version
   }
   writeFileSync('package-lock.json', JSON.stringify(lock, null, 2) + '\\n')
+  process.exit(0)
+}
+
+if (process.env.RELEASE_TEST_FAIL_POST_BUMP_GATE === '1') {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+  if (manifest.version !== process.env.RELEASE_TEST_INITIAL_VERSION) {
+    process.stderr.write('fake npm: post-bump gate failed\\n')
+    process.exit(99)
+  }
 }
 
 process.exit(0)
@@ -379,8 +401,12 @@ test('cuts, refuses and reruns a release in a disposable clone', {
         'run format:check',
         'run typecheck',
         'version 0.2.0 --no-git-tag-version',
+        'test',
+        'run lint',
+        'run format:check',
+        'run typecheck',
       ],
-      'the helper invoked unexpected npm commands',
+      'the helper did not run the gates again after the version bump',
     )
     assert.ok(
       npmCalls(fixture).every((call) => !call.startsWith('publish')),
@@ -497,4 +523,131 @@ test('cuts, refuses and reruns a release in a disposable clone', {
       'the rerun pushed commits made after the release',
     )
   })
+})
+
+/**
+ * @param {ReturnType<typeof createFixture>} fixture
+ * @param {string} file
+ * @returns {string}
+ */
+function versionInFile(fixture, file) {
+  return JSON.parse(readFileSync(join(fixture.repository, file), 'utf8')).version
+}
+
+test('leaves no release commit when the version bump fails', { skip: behaviouralSkip }, (t) => {
+  const fixture = createFixture()
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }))
+  fixture.env.RELEASE_TEST_FAIL_BUMP = '1'
+  const before = head(fixture)
+
+  const result = runRelease(fixture, '0.2.0')
+  assertRefused(result, /npm version 0\.2\.0 failed/)
+  assert.equal(head(fixture), before, 'a bump failure created a release commit')
+  assert.equal(versionInFile(fixture, 'package.json'), '0.1.0')
+  assert.equal(versionInFile(fixture, 'package-lock.json'), '0.1.0')
+  assert.equal(
+    mustRun('git', ['status', '--porcelain'], fixture.repository).stdout.trim(),
+    '',
+    'a bump failure left changes behind',
+  )
+  assert.equal(
+    mustRun('git', ['tag', '--list', 'v0.2.0'], fixture.repository).stdout.trim(),
+    '',
+    'a bump failure created the release tag',
+  )
+  assert.deepEqual(
+    npmCalls(fixture),
+    ['test', 'run lint', 'run format:check', 'run typecheck', 'version 0.2.0 --no-git-tag-version'],
+    'the bump failure did not stop before the post-bump gates',
+  )
+})
+
+test('leaves no release commit when a gate fails after the version bump', {
+  skip: behaviouralSkip,
+}, (t) => {
+  const fixture = createFixture()
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }))
+  fixture.env.RELEASE_TEST_FAIL_POST_BUMP_GATE = '1'
+  fixture.env.RELEASE_TEST_INITIAL_VERSION = '0.1.0'
+  const before = head(fixture)
+
+  const result = runRelease(fixture, '0.2.0')
+  assertRefused(result, /gate failed/)
+  assert.equal(head(fixture), before, 'a post-bump gate failure created a release commit')
+  assert.equal(versionInFile(fixture, 'package.json'), '0.1.0')
+  assert.equal(versionInFile(fixture, 'package-lock.json'), '0.1.0')
+  assert.equal(
+    mustRun('git', ['status', '--porcelain'], fixture.repository).stdout.trim(),
+    '',
+    'a post-bump gate failure left the bumped files behind',
+  )
+  assert.equal(
+    mustRun('git', ['tag', '--list', 'v0.2.0'], fixture.repository).stdout.trim(),
+    '',
+    'a post-bump gate failure created the release tag',
+  )
+  assert.deepEqual(
+    npmCalls(fixture),
+    [
+      'test',
+      'run lint',
+      'run format:check',
+      'run typecheck',
+      'version 0.2.0 --no-git-tag-version',
+      'test',
+    ],
+    'the post-bump gate did not run after the version bump',
+  )
+})
+
+test('a disposable release commit with a bumped version passes the post-bump checks', {
+  skip: proofSkip,
+}, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-portal-release-proof-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const copy = join(root, 'repository')
+  cpSync(fileURLToPath(repositoryUrl), copy, {
+    recursive: true,
+    filter: (source) => !['.git', 'node_modules'].includes(basename(source)),
+  })
+
+  const version = '0.3.0'
+  const manifestPath = join(copy, 'package.json')
+  const lockPath = join(copy, 'package-lock.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  manifest.version = version
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+  const lock = JSON.parse(readFileSync(lockPath, 'utf8'))
+  lock.version = version
+  if (lock.packages?.[''] !== undefined) lock.packages[''].version = version
+  writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
+
+  mustRun('git', ['init'], copy)
+  writeFileSync(join(copy, '.git', 'info', 'exclude'), 'node_modules\n')
+  mustRun('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], copy)
+  mustRun('git', ['config', 'user.name', 'Release Proof'], copy)
+  mustRun('git', ['config', 'user.email', 'release-proof@example.com'], copy)
+  mustRun('git', ['add', '.'], copy)
+  mustRun('git', ['commit', '-m', `Release ${version}`], copy)
+
+  const nodeModules = fileURLToPath(new URL('../node_modules', import.meta.url))
+  assert.ok(
+    existsSync(nodeModules),
+    'the release proof needs the installed dev dependency; run npm install first',
+  )
+  symlinkSync(nodeModules, join(copy, 'node_modules'), 'dir')
+
+  const childEnv = { ...process.env, DSH_PORTAL_RELEASE_PROOF_CHILD: '1' }
+  delete childEnv.NODE_TEST_CONTEXT
+  mustRun(process.execPath, ['--test', 'test/package.test.mjs'], copy, childEnv)
+  mustRun('npm', ['test'], copy, childEnv)
+  mustRun('npm', ['run', 'lint'], copy, childEnv)
+  mustRun('npm', ['run', 'format:check'], copy, childEnv)
+  mustRun('npm', ['run', 'typecheck'], copy, childEnv)
+  mustRun('git', ['diff', '--check'], copy, childEnv)
+  assert.equal(
+    mustRun('git', ['status', '--porcelain'], copy, childEnv).stdout.trim(),
+    '',
+    'the post-bump checks changed the release commit',
+  )
 })

@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is complete: retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status panel are approved.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved.
 
 ## Listener
 
@@ -278,7 +278,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin refuses to activate with a named compatibility error, the declared range excludes that release, and the compatibility probe records the break without gating pull requests.
 
-**Status**: repaired in Phase 5, Part 1. `src/compat.js` now prefers `ctx.connection.authenticatedUrl` when present and otherwise resolves the tokenised entry URL from `webserver/entry-url`, lazily at the first exchange for DSH 0.3 (E-041, E-043). The declared range is now `>=0.2.2-rc.5 <0.4.0`; the compatibility workflow jobs that prove the floor, the newest supported release and the out-of-range probe land in Part 3.
+**Status**: repaired in Phase 5, Part 1. `src/compat.js` now prefers `ctx.connection.authenticatedUrl` when present and otherwise resolves the tokenised entry URL from `webserver/entry-url`, lazily at the first exchange for DSH 0.3 (E-041, E-043). The declared range is now `>=0.2.2-rc.5 <0.4.0`; the Compatibility workflow has blocking `floor` and `supported` jobs plus the non-gating out-of-range probe (D-021).
 
 ### E-038. The CI runner has no pnpm, so the bundle install falls back
 
@@ -294,7 +294,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the manual dispatch and the first scheduled run happen once the file is on `main`; until then the job is proved locally and by static review.
 
-**Status**: not handled by the repository, because this is a GitHub rule. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5 and 0.2.3-alpha.4, and the workflow is guarded by `test/workflow.test.mjs`; the first real dispatch is deferred to after the Phase 4 pull request merges, and is recorded as an open verification for the next session.
+**Status**: closed for the dispatch path. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2, the workflow is guarded by `test/workflow.test.mjs`, and the first real `e2e.yml` dispatch from `main`, run 49361996239, is green (recorded in `docs/completed_plan.md`); the weekly schedule now starts from `main`.
 
 ### E-041. The current DSH contributes no tokenised entry URL
 
@@ -327,6 +327,22 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the plugin never proxies without an owner cookie; a non-token entry URL makes the exchange fail closed rather than opening access.
 
 **Status**: not handled beyond fail-closed exchange, recorded from the Part 1 review. The resolver still prefers `dsh web`; if a future DSH release adds another entry provider, the selection rule needs a new decision.
+
+### E-045. The out-of-range compatibility probe has no release to test
+
+**Situation**: every published DSH release satisfies `engines.dsh`; on 2026-12-14 the newest is `0.3.0-rc.2` and no published release is above the range.
+
+**Expected behaviour**: the non-gating probe records that no out-of-range release exists and completes without installing or booting DSH; the blocking `floor` and `supported` jobs still prove the range.
+
+**Status**: handled by the probe's `none` convention and the workflow's guarded install and smoke steps. Tests: `selects the newest published release above the supported range, or none` and `prints none and exits 0 when the probe has no out-of-range release` in `test/host-smoke.test.mjs`; `selects the floor and supported DSH for the blocking jobs and probes above the range`, `skips the probe install and Host smoke when no out-of-range release exists` and `records the probe version, outcome and token-free failure reason` in `test/workflow.test.mjs`. The probe remains the only tolerant job.
+
+### E-046. A future 0.4 pre-release satisfies the `<0.4.0` upper bound
+
+**Situation**: DSH matches `engines.dsh` with `semver.satisfies(..., { includePrerelease: true })`, so a published `0.4.0` pre-release sorts below `0.4.0` and satisfies `>=0.2.2-rc.5 <0.4.0`.
+
+**Expected behaviour**: the helper mirrors the DSH resolver; the blocking `supported` job would select and test the newest 0.4 pre-release, while a stable `0.4.0` is outside the range and the non-gating probe records it. The range should be revisited with a new decision before the 0.4 line stabilises.
+
+**Status**: recorded rather than repaired; the behaviour matches the DSH resolver and the helper test `matches the DSH resolver by admitting pre-releases inside the range bounds` in `test/host-smoke.test.mjs`. Supporting the 0.4 line is not claimed.
 
 ## Operations
 
@@ -371,3 +387,11 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the helper recognises the already-cut release, creates no second commit or tag, never force-pushes or moves a pushed tag, and refuses a tag that does not name the release commit.
 
 **Status**: partly handled by `user-scripts/release.mjs` (Phase 4, Part 4). A remote-only tag is fetched and verified, and the helper refuses a tag whose commit subject is not `Release X.Y.Z` or whose commit is not an ancestor of `HEAD`; a rerun after later commits reports the release and deliberately leaves those commits unpushed. A local tag on a non-commit object is not caught by the taken-tag check, because `rev-parse tag^{commit}` fails and the helper treats it as absent; the run then stops when tag creation fails, after the version commit. The operator inspects the tag and recovers by hand. Recorded from the Part 4 review; no path rewrites history and none force-pushes.
+
+### E-047. A nested `node --test` inherits `NODE_TEST_CONTEXT` and runs zero tests
+
+**Situation**: the disposable release-commit proof in `test/release.test.mjs` runs the real suite from inside the outer test process; an inherited `NODE_TEST_CONTEXT=child-v8` makes the nested Node test runner report zero tests and exit 0.
+
+**Expected behaviour**: the proof runs the real tests and cannot pass vacuously.
+
+**Status**: handled in `test/release.test.mjs` by deleting `NODE_TEST_CONTEXT` from the proof's child environment and preventing recursion with `DSH_PORTAL_RELEASE_PROOF_CHILD`; test name `a disposable release commit with a bumped version passes the post-bump checks`.

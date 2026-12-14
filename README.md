@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 4 (release) complete, awaiting merge.** The package is release-ready as `@lucasholik/dsh-portal`: CI runs the gates on Ubuntu, Windows and macOS, the compatibility matrix tracks the supported DSH release and records the newest 0.2.x break, the release helper and checklist are in place, and the security guide and Tailscale ACL sample are written. The outside-in check installs the packed tarball into a fresh profile and reaches the GUI, the status route and the allowlist. The first public release is cut by the owner from `main` after this phase merges; until then the registry command returns 404 and the packed tarball is the install path. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 5 (DSH 0.2.3 and 0.3.x compatibility) complete on `phase-5-dsh-compat`, awaiting merge.** The plugin supports the tested DSH range `>=0.2.2-rc.5 <0.4.0` (0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2): the Host uses `ctx.connection.authenticatedUrl` where it exists and the `webserver/entry-url` event otherwise, and the read-only status page is under Settings, Portal listeners, also shown on the Plugins page. The blocking Compatibility jobs prove the floor and the newest supported release, with a non-gating out-of-range probe. The owner cuts and publishes `0.3.0` from `main` after this phase merges; no agent merges or publishes. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -141,19 +141,20 @@ For a phone, the two usual setups are:
 
 ## Compatibility
 
-The declared range is `engines.dsh: >=0.2.2-rc.5 <0.3.0`. Two jobs keep the matrix honest: the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, while a separate non-blocking `probe` job tracks the newest published 0.2.x and records its outcome without gating pull requests. The probe keeps a contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-020](docs/decisions.md#d-020-what-should-the-compatibility-job-assert-when-the-newest-dsh-breaks-the-host-contract)).
+The declared range is `engines.dsh: >=0.2.2-rc.5 <0.4.0`. Three jobs keep the matrix honest: the blocking `floor` job installs the declared floor `0.2.2-rc.5`, the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, and a separate non-blocking `probe` job tracks the newest published release above the range and records its outcome without gating pull requests. The probe keeps a future contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-021](docs/decisions.md#d-021-how-should-the-plugin-support-dsh-023-and-03x)).
 
-| DSH version     | Status                                              | Evidence                                                                                                                                                                                                                  |
-| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0.2.2-rc.5`    | Declared, supported and tested green by the blocker | Default suite and Host smoke pass: `retry=ok status=ok proxy=ok`.                                                                                                                                                         |
-| `0.2.3-alpha.4` | Newest published 0.2.x, probed and incompatible     | Activation fails with the named `ctx.connection.authenticatedUrl` compatibility error. Its `ctx.connection` is a `HostConnectionHandle`, and the tokenised entry URL is now delivered by the `webserver/entry-url` event. |
-| DSH `0.3.x`     | Out of scope                                        | Outside `>=0.2.2-rc.5 <0.3.0`; not tested or claimed.                                                                                                                                                                     |
+| DSH version     | Status                                              | Evidence                                                                                                                                   |
+| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `0.2.2-rc.5`    | Declared floor, blocking and tested green           | Default suite and disposable-Host smoke pass: `install=bundle retry=ok status=ok proxy=ok`; legacy `ctx.connection.authenticatedUrl` seam. |
+| `0.2.3-alpha.4` | In range, tested green                              | Same default suite and smoke; event seam (`webserver/entry-url`) with the lazy loader wait.                                                |
+| `0.3.0-rc.2`    | Newest supported release, blocking and tested green | Default suite and smoke; real-Host end-to-end check passes 4/4; the client module is served with the `settings.section` registration.      |
+| DSH `0.4.x`     | Out of scope                                        | Stable `0.4.0` and later are outside the range. Supporting the 0.4 line needs a new decision and matrix.                                   |
 
-The plugin does not work on `0.2.3-alpha.4`; supporting it needs a new decision and a new Host seam.
+DSH matches `engines.dsh` with `includePrerelease`, so a future `0.4.0` pre-release would satisfy the `<0.4.0` bound and would be selected by the blocking `supported` job; the non-gating probe would record stable releases above the range. The range was verified against the DSH 0.3.0-rc.2 resolver on 2026-12-14.
 
 ## Versioning and releases
 
-The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch.
+The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch. The first public release is `0.3.0`, cut by the owner from `main` after the Phase 5 pull request merges.
 
 The package is still `0.x`, so the usual semver promises are reduced on purpose:
 
@@ -161,24 +162,24 @@ The package is still `0.x`, so the usual semver promises are reduced on purpose:
 - A minor release, for example `0.2.0` or `0.3.0`, may change behaviour or the configuration shape. Under `0.x`, a breaking change is a minor release, not a major one.
 - A major release, `1.0.0` and later, is reserved for the point where the plugin interface and the declared DSH contract are stable enough to promise compatibility across releases.
 
-`engines.dsh` moves with the code, not with the package version. A release that widens or narrows the tested range is at least a minor release, and the compatibility evidence in the table above must exist before the range changes. The range stays a narrow tested range (D-007 and D-020).
+`engines.dsh` moves with the code, not with the package version. A release that widens or narrows the tested range is at least a minor release, and the compatibility evidence in the table above must exist before the range changes. The range stays a narrow tested range (D-007 and D-021).
 
-The release helper checks `main`, a clean tree and the gates, updates `package.json` and `package-lock.json` together, commits `Release X.Y.Z`, creates the annotated tag `vX.Y.Z`, pushes the branch and the tag, and stops before publishing. Run it from the repository root:
+The release helper checks `main`, a clean tree and the gates, updates `package.json` and `package-lock.json` together, runs the gates again on the bumped tree, commits `Release X.Y.Z`, creates the annotated tag `vX.Y.Z`, pushes the branch and the tag, and stops before publishing. Run it from the repository root:
 
 ```sh
-user-scripts/release.sh 0.2.0
+user-scripts/release.sh 0.3.0
 ```
 
-On Windows use `user-scripts\release.bat 0.2.0`. A single leading `v` is accepted. Publishing is a deliberate manual step with your own npm login and 2FA, so the helper prints the exact `npm publish --access public` command and never runs it. The full checklist, the verification steps and the rollback and deprecation path are in [docs/RELEASING.md](docs/RELEASING.md).
+On Windows use `user-scripts\release.bat 0.3.0`. A single leading `v` is accepted. Publishing is a deliberate manual step with your own npm login and 2FA, so the helper prints the exact `npm publish --access public` command and never runs it. The full checklist, the verification steps and the rollback and deprecation path are in [docs/RELEASING.md](docs/RELEASING.md).
 
 `dsh plugin add` installs through pnpm, so pnpm must be available on the machine that runs the install; the release helper itself does not use pnpm.
 
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).
-- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007). The activation probe gives a named error when a service is missing or changed, but it cannot repair a changed contract.
+- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.4.0` (D-007 and D-021). The activation probe and the entry-URL resolver give a named error when a service is missing or changed, but they cannot repair a changed contract; a future DSH release outside the range, or a change to the `settings.section` slot, needs a new decision and matrix (E-041 and E-042).
 - A listener that cannot bind retries indefinitely at up to 30 s intervals, so a permanently held port or a missing address stays `retrying`; the panel shows that state and the last error while the logs remain the fallback (E-001 and E-002).
-- The panel reports listener state only. It cannot tell a healthy loopback listener with no `tailscale serve` front from a reachable one, and it cannot report a Host origin that changed while the plugin is active (E-003 and E-014). Its rendered appearance was not checked in a browser by the agent that built it.
+- The panel reports listener state only. It cannot tell a healthy loopback listener with no `tailscale serve` front from a reachable one, and it cannot report a Host origin that changed while the plugin is active (E-003 and E-014). The `settings.section` registration is proved statically and by a served-module check on 0.3.0-rc.2, but the panel's rendered appearance was not checked in a browser by the agent that built it.
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
 - The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
 - The plugin manager card was checked through its installed title, description, detail document and icon resources, not in a browser, so its rendered appearance is unverified.
@@ -235,7 +236,7 @@ The token is a credential. Do not paste it into an issue, log, chat or commit, a
 
 ## Development
 
-Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once. It runs `npm install` and installs Biome 2.6, pinned exactly as the only development dependency. The test suite itself needs no dependency, no network and no Biome install:
+Run `user-scripts/install.sh` (or `user-scripts/install.bat`) once. It runs `npm install` and installs Biome 2.6, pinned exactly as the only development dependency. The package requires Node.js `^24.22.3 || >=26.13.1` (`engines.node`), the DSH 0.2.3 and later requirement. The test suite itself needs no dependency, no network and no Biome install:
 
 - `npm test` (or `user-scripts/test.sh`) runs the Node test runner.
 - `npm run lint` runs `biome check .`: formatting, the recommended lint rules and import sorting over `src/`, `test/`, the root Markdown files, the Markdown under `docs/` and the JSON configuration, without writing files.

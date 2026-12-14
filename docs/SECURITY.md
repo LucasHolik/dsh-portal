@@ -183,7 +183,7 @@ What is known: a new Host process creates a new launch token, the old tokenised 
 
 These walkthroughs use the preferred loopback setup. All examples use placeholders: replace `<profile>`, `<machine>`, `<tailnet>`, `100.101.102.103`, `192.168.1.20` and `192.168.1.50` with your own values. Never use a real tailnet name, token or credential in a note, issue or commit.
 
-The profile patch is at `$DSH_HOME/profiles/<profile>/cordis.patch.yml` on macOS and Linux, and at `%DSH_HOME%\profiles\<profile>\cordis.patch.yml` on Windows. Use the profile you actually boot; the examples use `desktop`. Install the plugin first with `dsh plugin --profile desktop add @lucasholik/dsh-portal` if you have not already.
+The profile patch is at `$DSH_HOME/profiles/<profile>/cordis.patch.yml` on macOS and Linux, and at `%DSH_HOME%\profiles\<profile>\cordis.patch.yml` on Windows. Use the profile you actually boot; the examples use `desktop`. Install the plugin first with `dsh plugin --profile desktop add @lucasholik/dsh-portal` if you have not already; the install needs pnpm, because DSH forwards `dsh plugin add` to pnpm. The plugin supports the tested DSH range `>=0.2.2-rc.5 <0.4.0` and the first public release is `0.3.0`; the tested releases are listed in the README.
 
 ### macOS
 

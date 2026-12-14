@@ -494,11 +494,23 @@ test('cancels superseded matrix runs and times out every matrix job', () => {
   }
 })
 
-test('selects the supported DSH for the blocking job and the newest 0.2.x only for the probe', () => {
+test('selects the floor and supported DSH for the blocking jobs and probes above the range', () => {
   const sourceLines = workflowLines(COMPAT_WORKFLOW)
-  assert.deepEqual(jobNames(sourceLines).sort(), ['probe', 'supported'])
+  assert.deepEqual(jobNames(sourceLines).sort(), ['floor', 'probe', 'supported'])
 
   const helper = HELPER_PATH.replace(/\./g, '\\.')
+  const floor = stepText(workflowSteps(COMPAT_WORKFLOW, 'floor'))
+  assert.match(
+    floor,
+    new RegExp(`${helper} --mode floor`),
+    'the blocking floor job does not select the declared floor',
+  )
+  assert.doesNotMatch(
+    floor,
+    /--mode (?:latest|supported|probe)/,
+    'the floor job selects a version other than the declared floor',
+  )
+
   const supported = stepText(workflowSteps(COMPAT_WORKFLOW, 'supported'))
   assert.match(
     supported,
@@ -507,20 +519,32 @@ test('selects the supported DSH for the blocking job and the newest 0.2.x only f
   )
   assert.doesNotMatch(
     supported,
-    /--mode latest/,
-    'the blocking job selects the newest published 0.2.x instead of the supported version',
+    /--mode (?:latest|floor|probe)/,
+    'the blocking supported job selects a version other than the supported release',
   )
 
   const probe = stepText(workflowSteps(COMPAT_WORKFLOW, 'probe'))
   assert.match(
     probe,
-    new RegExp(`${helper} --mode latest`),
-    'the probe does not select the newest published 0.2.x',
+    new RegExp(`${helper} --mode probe`),
+    'the probe does not select the newest out-of-range release',
   )
   assert.doesNotMatch(
     probe,
-    /--mode supported/,
-    'the probe selects the supported version instead of the newest published 0.2.x',
+    /--mode (?:latest|floor|supported)/,
+    'the probe selects a supported or older selector instead of the out-of-range release',
+  )
+
+  const e2e = stepText(workflowSteps(E2E_WORKFLOW, 'host'))
+  assert.match(
+    e2e,
+    new RegExp(`${helper} --mode supported`),
+    'the end-to-end workflow does not install the newest supported release',
+  )
+  assert.doesNotMatch(
+    e2e,
+    /--mode latest/,
+    'the end-to-end workflow selects the newest published 0.2.x instead of the supported release',
   )
 })
 
@@ -565,12 +589,42 @@ test('records the probe version, outcome and token-free failure reason', () => {
     'the probe does not extract the named contract error',
   )
   assert.match(text, /DSH_VERSION/, 'the probe does not record the tested version')
+  assert.match(
+    text,
+    /if \[ "\$\{DSH_VERSION:-\}" = "none" \]/,
+    'the probe summary does not distinguish the no-out-of-range-release case',
+  )
+  assert.match(
+    text,
+    /no out-of-range DSH release exists/i,
+    'the probe summary does not record that no out-of-range release exists',
+  )
   assert.doesNotMatch(text, /\btoken\b/i, 'the probe summary mentions the launch token')
+})
+
+test('skips the probe install and Host smoke when no out-of-range release exists', () => {
+  const steps = workflowSteps(COMPAT_WORKFLOW, 'probe')
+
+  const resolve = steps.find((step) => step.join('\n').includes(`${HELPER_PATH} --mode probe`))
+  assert.ok(resolve, 'the probe job does not resolve the out-of-range version')
+  assert.ok(
+    !stepKeys(resolve).includes('if'),
+    'the probe version resolution must run unconditionally',
+  )
+
+  for (const marker of ['npm install --prefix', `${HELPER_PATH} --mode smoke`]) {
+    const step = steps.find((candidate) => candidate.join('\n').includes(marker))
+    assert.ok(step, `the probe job has no step for ${marker}`)
+    assert.ok(
+      step.includes("if: env.DSH_VERSION != 'none'"),
+      `the probe step for ${marker} is not skipped when no out-of-range release exists`,
+    )
+  }
 })
 
 test('boots a disposable Host with the permitted actions in every job', () => {
   for (const [name, expectedJobs] of [
-    [COMPAT_WORKFLOW, ['supported', 'probe']],
+    [COMPAT_WORKFLOW, ['floor', 'supported', 'probe']],
     [E2E_WORKFLOW, ['host']],
   ]) {
     assert.deepEqual(jobNames(workflowLines(name)), expectedJobs)
@@ -693,11 +747,10 @@ test('does not soften or skip a step outside the explicit probe exception', () =
           .find((line) => line.startsWith('if:'))
           .slice(3)
           .trim()
-        assert.match(
-          condition,
-          /^(?:\$\{\{\s*)?(?:always\(\)|!cancelled\(\))(?:\s*\}\})?$/,
-          `${name} skips a step or ignores a failure`,
-        )
+        const allowed =
+          /^(?:\$\{\{\s*)?(?:always\(\)|!cancelled\(\))(?:\s*\}\})?$/.test(condition) ||
+          (probe && condition === "env.DSH_VERSION != 'none'")
+        assert.ok(allowed, `${name} skips a step or ignores a failure`)
       }
     }
   }
