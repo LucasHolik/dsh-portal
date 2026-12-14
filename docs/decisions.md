@@ -6,6 +6,25 @@ None. The Phase 4 decisions D-014 to D-019 are closed below.
 
 ## Closed
 
+### D-020. What should the compatibility job assert when the newest DSH breaks the Host contract?
+
+**Question**: D-017 planned a blocking job against the newest published 0.2.x DSH and a widened `engines.dsh` after a green run. What happens when that release no longer provides the Host contract the plugin needs?
+
+**Context**: on 2026-12-14 the newest published 0.2.x is `0.2.3-alpha.4`. Its `ctx.connection` is a `HostConnectionHandle` with no `authenticatedUrl`; the tokenised entry URL moved to the `webserver/entry-url` event. The plugin's activation probe raises its named `CompatibilityError`, so a smoke test can never be green there and `engines.dsh` cannot honestly widen. A permanently red required job would block every pull request, while suppressing the evidence would hide the break.
+
+**Options**:
+
+- A. Run the blocking job against the newest 0.2.x anyway: honest but permanently red until the plugin gains a 0.2.3 seam.
+- B. Run the blocking job against the newest published DSH that satisfies the declared range, and a separate non-blocking probe against the newest 0.2.x that records the outcome: PRs stay green and the break stays visible.
+- C. Drop the compatibility job this phase: fastest, but no matrix evidence at all.
+- D. Support 0.2.3 now from the `webserver/entry-url` seam: a new scope and implementation, beyond Phase 4.
+
+**Choice**: B. The blocking `compat` job installs the newest published DSH that satisfies `engines.dsh` (currently `0.2.2-rc.5`), runs the default suite and the Host smoke test, and must be green. A separate `probe` job installs the newest published 0.2.x (`0.2.3-alpha.4` today), runs the same suite and smoke, is marked `continue-on-error: true`, and records the version, outcome and any named contract error in the job summary. It never gates a pull request. `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`; no widening happens in Phase 4.
+
+**Reason**: This keeps the pull request path honest and green while recording the 0.2.3 contract break on every run, which is the evidence a later decision needs. It avoids claiming compatibility the code does not provide and avoids dropping the matrix entirely. Supporting 0.2.3 remains a new decision and implementation.
+
+**Decided by**: the user, 2026-12-14.
+
 ### D-014. Where should the package be published?
 
 **Question**: which registry and package name should Phase 4 publish under?

@@ -8,6 +8,14 @@ const lines = source.split('\n')
 
 const attributesUrl = new URL('../.gitattributes', import.meta.url)
 
+const workflowDirectory = new URL('../.github/workflows/', import.meta.url)
+const COMPAT_WORKFLOW = 'compat.yml'
+const E2E_WORKFLOW = 'e2e.yml'
+const HELPER_PATH = 'user-scripts/host-smoke.mjs'
+
+/** @type {Map<string, string[]>} */
+const workflowCache = new Map()
+
 const TEST_COMBINATIONS = [
   { os: 'ubuntu-latest', node: '24' },
   { os: 'ubuntu-latest', node: '26' },
@@ -62,13 +70,14 @@ function nestedLines(block, start, indent) {
  * Return the lines nested under the top-level `key:` mapping.
  *
  * @param {string} key
+ * @param {string[]} [sourceLines]
  * @returns {string[]}
  */
-function topLevelBlock(key) {
+function topLevelBlock(key, sourceLines = lines) {
   const pattern = new RegExp(`^${key}:(?:\\s.*)?$`)
-  const start = lines.findIndex((line) => pattern.test(line))
+  const start = sourceLines.findIndex((line) => pattern.test(line))
   assert.notEqual(start, -1, `the workflow has no top-level ${key}`)
-  return nestedLines(lines, start, 0)
+  return nestedLines(sourceLines, start, 0)
 }
 
 /**
@@ -96,18 +105,20 @@ function valueFor(entries, key) {
 }
 
 /**
+ * @param {string[]} [sourceLines]
  * @returns {string[]}
  */
-function jobNames() {
-  return entriesAt(topLevelBlock('jobs'), 2).map((entry) => entry.key)
+function jobNames(sourceLines = lines) {
+  return entriesAt(topLevelBlock('jobs', sourceLines), 2).map((entry) => entry.key)
 }
 
 /**
  * @param {string} name
+ * @param {string[]} [sourceLines]
  * @returns {string[]}
  */
-function jobBlock(name) {
-  return subsection(topLevelBlock('jobs'), name, 2)
+function jobBlock(name, sourceLines = lines) {
+  return subsection(topLevelBlock('jobs', sourceLines), name, 2)
 }
 
 /**
@@ -346,4 +357,348 @@ test('pins LF for the repository and CRLF for the batch scripts', () => {
   assert.notEqual(lfRule, -1, 'the repository is not pinned to LF')
   assert.notEqual(batchRule, -1, 'the batch scripts are not pinned to CRLF')
   assert.ok(batchRule > lfRule, 'the batch override must follow the catch-all rule')
+})
+
+/**
+ * Read one workflow as normalised lines, failing with a clear message when the
+ * file is missing. The text is parsed by hand because adding a YAML parser
+ * would mean a new dependency (section 2).
+ *
+ * @param {string} name
+ * @returns {string[]}
+ */
+function workflowLines(name) {
+  if (!workflowCache.has(name)) {
+    const url = new URL(name, workflowDirectory)
+    assert.ok(existsSync(url), `the ${name} workflow is missing`)
+    workflowCache.set(name, readFileSync(url, 'utf8').replace(/\r\n?/g, '\n').split('\n'))
+  }
+  return workflowCache.get(name)
+}
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+function workflowText(name) {
+  return workflowLines(name).join('\n')
+}
+
+/**
+ * @param {string} name
+ * @param {string} job
+ * @returns {string[][]}
+ */
+function workflowSteps(name, job) {
+  return jobSteps(jobBlock(job, workflowLines(name)))
+}
+
+/**
+ * @param {string[][]} steps
+ * @returns {string}
+ */
+function stepText(steps) {
+  return steps.map((step) => step.join('\n')).join('\n')
+}
+
+test('defines the compatibility workflow on push and pull request', () => {
+  const compat = workflowLines(COMPAT_WORKFLOW)
+  const onBlock = topLevelBlock('on', compat)
+
+  assert.deepEqual(
+    entriesAt(onBlock, 2)
+      .map((entry) => entry.key)
+      .sort(),
+    ['pull_request', 'push'],
+  )
+  assert.deepEqual(
+    entriesAt(onBlock, 2).map((entry) => entry.value),
+    ['', ''],
+    'the compatibility triggers carry branch or path filters',
+  )
+  assert.equal(
+    onBlock.filter((line) => line.trim() && !line.trimStart().startsWith('#')).length,
+    2,
+    'the compatibility trigger block has more than the two triggers',
+  )
+  assert.doesNotMatch(workflowText(COMPAT_WORKFLOW), /pull_request_target/)
+})
+
+test('runs the end-to-end workflow only on dispatch and a weekly schedule', () => {
+  const e2e = workflowLines(E2E_WORKFLOW)
+  const onBlock = topLevelBlock('on', e2e)
+
+  assert.deepEqual(
+    entriesAt(onBlock, 2)
+      .map((entry) => entry.key)
+      .sort(),
+    ['schedule', 'workflow_dispatch'],
+  )
+  assert.deepEqual(
+    entriesAt(onBlock, 2).map((entry) => entry.value),
+    ['', ''],
+    'a trigger carries a branch or path filter',
+  )
+
+  const schedule = subsection(onBlock, 'schedule', 2)
+  const crons = schedule
+    .map((line) => /^\s*- cron:\s*(?:'([^']+)'|([0-9*/, -]+))\s*$/.exec(line))
+    .filter((match) => match !== null)
+    .map((match) => match[1] ?? match[2].trim())
+  assert.deepEqual(crons, ['0 6 * * 1'], 'the schedule is not one weekly cron entry')
+
+  const text = workflowText(E2E_WORKFLOW)
+  assert.doesNotMatch(text, /^\s*(?:push|pull_request)\s*:/m, 'the e2e workflow runs on a push')
+  assert.doesNotMatch(text, /pull_request_target/)
+})
+
+test('keeps both matrix workflows read-only and free of secrets', () => {
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    const source = workflowText(name)
+    const sourceLines = workflowLines(name)
+
+    assert.deepEqual(
+      entriesAt(topLevelBlock('permissions', sourceLines), 2),
+      [{ key: 'contents', value: 'read' }],
+      `${name} does not grant read-only contents`,
+    )
+    assert.equal(
+      (source.match(/^\s*permissions:/gm) ?? []).length,
+      1,
+      `${name} overrides permissions in a job`,
+    )
+    assert.doesNotMatch(source, /\bwrite\b/, `${name} requests a write permission`)
+    assert.doesNotMatch(source, /\bsecrets\b/i, `${name} references secrets`)
+    assert.doesNotMatch(source, /\$\{\{\s*secret/i, `${name} interpolates a secret`)
+  }
+})
+
+test('cancels superseded matrix runs and times out every matrix job', () => {
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    const sourceLines = workflowLines(name)
+    const concurrency = entriesAt(topLevelBlock('concurrency', sourceLines), 2)
+    assert.deepEqual(concurrency.map((entry) => entry.key).sort(), ['cancel-in-progress', 'group'])
+    const group = valueFor(concurrency, 'group')
+    assert.ok(group && group.length > 0, `${name} has an empty concurrency group`)
+    assert.match(group, /github\.ref/, `${name} does not distinguish refs`)
+    assert.equal(valueFor(concurrency, 'cancel-in-progress'), 'true')
+
+    for (const job of jobNames(sourceLines)) {
+      const timeout = valueFor(entriesAt(jobBlock(job, sourceLines), 4), 'timeout-minutes')
+      assert.match(timeout ?? '', /^\d+$/, `${name} job ${job} has no integer timeout-minutes`)
+      assert.ok(
+        Number(timeout) > 0 && Number(timeout) <= 60,
+        `${name} job ${job} has an implausible timeout`,
+      )
+    }
+  }
+})
+
+test('selects the supported DSH for the blocking job and the newest 0.2.x only for the probe', () => {
+  const sourceLines = workflowLines(COMPAT_WORKFLOW)
+  assert.deepEqual(jobNames(sourceLines).sort(), ['probe', 'supported'])
+
+  const helper = HELPER_PATH.replace(/\./g, '\\.')
+  const supported = stepText(workflowSteps(COMPAT_WORKFLOW, 'supported'))
+  assert.match(
+    supported,
+    new RegExp(`${helper} --mode supported`),
+    'the blocking job does not select the supported version',
+  )
+  assert.doesNotMatch(
+    supported,
+    /--mode latest/,
+    'the blocking job selects the newest published 0.2.x instead of the supported version',
+  )
+
+  const probe = stepText(workflowSteps(COMPAT_WORKFLOW, 'probe'))
+  assert.match(
+    probe,
+    new RegExp(`${helper} --mode latest`),
+    'the probe does not select the newest published 0.2.x',
+  )
+  assert.doesNotMatch(
+    probe,
+    /--mode supported/,
+    'the probe selects the supported version instead of the newest published 0.2.x',
+  )
+})
+
+test('marks exactly the probe job as non-blocking', () => {
+  const compat = workflowLines(COMPAT_WORKFLOW)
+  for (const job of jobNames(compat)) {
+    const value = valueFor(entriesAt(jobBlock(job, compat), 4), 'continue-on-error')
+    if (job === 'probe') {
+      assert.equal(value, 'true', 'the probe job does not tolerate the known 0.2.x break')
+    } else {
+      assert.equal(value, undefined, `job ${job} loosens a blocking gate`)
+    }
+  }
+
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    for (const job of jobNames(workflowLines(name))) {
+      for (const step of workflowSteps(name, job)) {
+        assert.ok(
+          !stepKeys(step).includes('continue-on-error'),
+          `${name} job ${job} loosens a step`,
+        )
+      }
+    }
+  }
+})
+
+test('records the probe version, outcome and token-free failure reason', () => {
+  const steps = workflowSteps(COMPAT_WORKFLOW, 'probe')
+  const summary = steps.find((step) => step.join('\n').includes('GITHUB_STEP_SUMMARY'))
+  assert.ok(summary, 'the probe records nothing in the job summary')
+  const text = summary.join('\n')
+
+  assert.ok(
+    summary.some((line) => line === 'if: always()'),
+    'the probe summary must still run when the smoke fails',
+  )
+  assert.match(text, /\$\{\{ steps\.smoke\.outcome \}\}/, 'the probe does not record its outcome')
+  assert.match(text, /failure reason/i, 'the probe does not record a failure reason')
+  assert.match(
+    text,
+    /incompatible DeepSeek Harness|dsh-portal smoke failed:/,
+    'the probe does not extract the named contract error',
+  )
+  assert.match(text, /DSH_VERSION/, 'the probe does not record the tested version')
+  assert.doesNotMatch(text, /\btoken\b/i, 'the probe summary mentions the launch token')
+})
+
+test('boots a disposable Host with the permitted actions in every job', () => {
+  for (const [name, expectedJobs] of [
+    [COMPAT_WORKFLOW, ['supported', 'probe']],
+    [E2E_WORKFLOW, ['host']],
+  ]) {
+    assert.deepEqual(jobNames(workflowLines(name)), expectedJobs)
+
+    for (const job of expectedJobs) {
+      const steps = workflowSteps(name, job)
+      const actions = stepValues(steps, 'uses')
+      assert.deepEqual(
+        actions.map((action) => action.replace(/@v\d+$/, '')),
+        ['actions/checkout', 'actions/setup-node'],
+        `${name} job ${job} uses an action beyond checkout and setup-node`,
+      )
+      assert.match(actions[0], /^actions\/checkout@v\d+$/)
+      assert.match(actions[1], /^actions\/setup-node@v\d+$/)
+
+      const setup = setupNodeStep(steps)
+      assert.ok(setup.includes("node-version: '26'"), `${name} job ${job} does not use Node 26`)
+      assert.ok(setup.includes('cache: npm'), `${name} job ${job} does not cache npm`)
+
+      const text = stepText(steps)
+      assert.ok(
+        stepValues(steps, 'run').includes('npm ci'),
+        `${name} job ${job} does not run npm ci`,
+      )
+      assert.match(
+        text,
+        /npm install --prefix "\$RUNNER_TEMP\//,
+        `${name} job ${job} installs DSH outside the runner temp directory`,
+      )
+      assert.match(
+        text,
+        /@deepseek-ai\/dsh@\$DSH_VERSION/,
+        `${name} job ${job} does not install the resolved DSH version`,
+      )
+      assert.match(
+        text,
+        /--dsh-prefix "\$DSH_PREFIX"/,
+        `${name} job ${job} does not pass the installed CLI`,
+      )
+      assert.match(
+        text,
+        /--work-dir "\$RUNNER_TEMP\//,
+        `${name} job ${job} has no disposable work directory`,
+      )
+      assert.match(text, /DSH_VERSION/, `${name} job ${job} records no tested version`)
+
+      const helperStep = steps.find((step) => step.join('\n').includes(HELPER_PATH))
+      assert.ok(helperStep, `${name} job ${job} does not invoke ${HELPER_PATH}`)
+      assert.ok(
+        !stepKeys(helperStep).includes('if'),
+        `${name} job ${job} makes the helper step conditional`,
+      )
+    }
+  }
+})
+
+test('never echoes the launch token in a compatibility or end-to-end workflow', () => {
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    const source = workflowText(name)
+
+    assert.doesNotMatch(source, /DSH_PORTAL_E2E_TOKEN|DSH_PORTAL_E2E_ORIGIN/)
+    assert.doesNotMatch(source, /echo[^\n]*\btoken\b/i, `${name} echoes the token`)
+    assert.doesNotMatch(source, /\$\{\{\s*secrets/)
+
+    for (const line of source.split('\n')) {
+      if (!/GITHUB_STEP_SUMMARY|echo\b/.test(line)) continue
+      assert.doesNotMatch(line, /\btoken\b/i, `a ${name} summary or echo line mentions the token`)
+    }
+  }
+})
+
+test('uses a disposable DSH_HOME in both workflows through the helper', () => {
+  const helper = readFileSync(new URL('../user-scripts/host-smoke.mjs', import.meta.url), 'utf8')
+
+  assert.match(helper, /DSH_HOME: join\(state\.work, 'home'\)/, 'the helper has no disposable home')
+  assert.match(helper, /rmSync\(state\.work/, 'the helper does not remove its disposable directory')
+  assert.doesNotMatch(helper, /homedir\(\)/, 'the helper derives a home from the user profile')
+
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    for (const job of jobNames(workflowLines(name))) {
+      const text = stepText(workflowSteps(name, job))
+      assert.match(
+        text,
+        /--work-dir "\$RUNNER_TEMP\//,
+        `${name} job ${job} has no disposable work directory`,
+      )
+    }
+    assert.doesNotMatch(
+      workflowText(name),
+      /~\/\.dsh|\$HOME\/\.dsh/,
+      `${name} touches a real DSH home`,
+    )
+  }
+})
+
+test('does not soften or skip a step outside the explicit probe exception', () => {
+  for (const name of [COMPAT_WORKFLOW, E2E_WORKFLOW]) {
+    const sourceLines = workflowLines(name)
+    for (const job of jobNames(sourceLines)) {
+      const block = jobBlock(job, sourceLines)
+      const jobKeys = entriesAt(block, 4).map((entry) => entry.key)
+      const probe = name === COMPAT_WORKFLOW && job === 'probe'
+
+      if (probe) {
+        assert.equal(
+          valueFor(entriesAt(block, 4), 'continue-on-error'),
+          'true',
+          'the probe must be the only tolerant job',
+        )
+      } else {
+        assert.ok(!jobKeys.includes('continue-on-error'), `${name} job ${job} softens a gate`)
+      }
+
+      for (const step of workflowSteps(name, job)) {
+        const keys = stepKeys(step)
+        assert.ok(!keys.includes('continue-on-error'), `${name} softens a step`)
+        assert.ok(!keys.includes('working-directory'), `${name} redirects a step`)
+        if (!keys.includes('if')) continue
+        const condition = step
+          .find((line) => line.startsWith('if:'))
+          .slice(3)
+          .trim()
+        assert.match(
+          condition,
+          /^(?:\$\{\{\s*)?(?:always\(\)|!cancelled\(\))(?:\s*\}\})?$/,
+          `${name} skips a step or ignores a failure`,
+        )
+      }
+    }
+  }
 })

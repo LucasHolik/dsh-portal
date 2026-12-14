@@ -97,6 +97,18 @@ For a phone, the two usual setups are:
 - A loopback listener plus `tailscale serve --bg 3088`, which gives `https://<machine>.<tailnet>.ts.net` with a certificate Tailscale issues and renews.
 - A listener on the tailnet address, which gives `http://<tailnet-ip>:3088`. The traffic is encrypted by Tailscale, but the browser sees an insecure origin, so clipboard, notifications and PWA install are unavailable.
 
+## Compatibility
+
+The declared range is `engines.dsh: >=0.2.2-rc.5 <0.3.0`. Two jobs keep the matrix honest: the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, while a separate non-blocking `probe` job tracks the newest published 0.2.x and records its outcome without gating pull requests. The probe keeps a contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-020](docs/decisions.md#d-020-what-should-the-compatibility-job-assert-when-the-newest-dsh-breaks-the-host-contract)).
+
+| DSH version     | Status                                              | Evidence                                                                                                                                                                                                                  |
+| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0.2.2-rc.5`    | Declared, supported and tested green by the blocker | Default suite and Host smoke pass: `retry=ok status=ok proxy=ok`.                                                                                                                                                         |
+| `0.2.3-alpha.4` | Newest published 0.2.x, probed and incompatible     | Activation fails with the named `ctx.connection.authenticatedUrl` compatibility error. Its `ctx.connection` is a `HostConnectionHandle`, and the tokenised entry URL is now delivered by the `webserver/entry-url` event. |
+| DSH `0.3.x`     | Out of scope                                        | Outside `>=0.2.2-rc.5 <0.3.0`; not tested or claimed.                                                                                                                                                                     |
+
+The plugin does not work on `0.2.3-alpha.4`; supporting it needs a new decision and a new Host seam.
+
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).

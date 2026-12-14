@@ -254,6 +254,32 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by the repository `.gitattributes` (Phase 4, Part 2 fix): `* text=auto eol=lf` pins LF for every text file and `*.bat text eol=crlf` keeps the Windows batch scripts native, applied on checkout. `pins LF for the repository and CRLF for the batch scripts` in `test/workflow.test.mjs` guards the rules and their order. The first Windows CI run failed before the fix; the next run is the proof.
 
+### E-035. The helper's `--keep` flag leaves the Host credential file behind
+
+**Situation**: `user-scripts/host-smoke.mjs --keep` retains the disposable directory for debugging on a failure. The Host writes its browser-session credential to `<work>/home/.credentials.yaml`.
+
+**Expected behaviour**: the directory is removed on success and on failure; with `--keep` it is retained, but no secret is printed or committed.
+
+**Status**: not handled. The credential file is never read, printed or recorded, and the helper tells the operator the directory was kept, but it does not remove or warn about `home/.credentials.yaml`. A kept directory is a local secret and must be deleted after debugging. Recorded from the Part 3 review; the default path removes every disposable directory.
+
+### E-036. A `--dsh` path containing spaces on Windows needs a shell shim
+
+**Situation**: a caller passes `--dsh "C:\Program Files\...\dsh.cmd"` on Windows. The helper sets `shell: true` for a `.cmd` shim but passes the path unquoted, so the spaced path can fail.
+
+**Expected behaviour**: every invocation route accepts the installed CLI.
+
+**Status**: not handled. `--dsh-prefix` resolves the CLI from an npm prefix and is the portable Windows route, and the workflows use it; a bare `--dsh` works without spaces. Recorded from the Part 3 review rather than repaired.
+
+## Compatibility
+
+### E-037. The newest published DSH removes the Host service the plugin needs
+
+**Situation**: DSH `0.2.3-alpha.4` replaced `ctx.connection.authenticatedUrl` with a `HostConnectionHandle`; the tokenised entry URL is delivered by the `webserver/entry-url` event.
+
+**Expected behaviour**: the plugin refuses to activate with a named compatibility error, the declared range excludes that release, and the compatibility probe records the break without gating pull requests.
+
+**Status**: handled by `src/compat.js` (the named `CompatibilityError`), the blocking `supported` job and the non-gating `probe` job in `.github/workflows/compat.yml`, and the README matrix (D-020). Not repaired: supporting `0.2.3` needs a new decision and a seam on `webserver/entry-url`; `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
