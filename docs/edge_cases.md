@@ -152,7 +152,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
 
-**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
+**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). This includes a listener on the Host origin's own address and port: booting the Host on the listener's port, for example `--port 3088` with a `127.0.0.1:3088` listener, is refused at activation, so the README keeps the Host on `--port 0` and puts a stable port on the listener. Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
 
 ### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
 

@@ -19,13 +19,41 @@ It is not a second harness and it does not start one. It fronts the GUI that is 
 
 ## Installing and configuring
 
-The plugin is a DSH bundle, published as `@lucasholik/dsh-portal`. Install it from the registry with `dsh plugin`, naming the profile you boot:
+The plugin is a DSH bundle, distributed as the scoped package `@lucasholik/dsh-portal`. It installs into a profile, the directory `$DSH_HOME/profiles/<name>` that holds that profile's bundle layers, so the profile must already contain the web app, not merely exist, before you add the plugin.
+
+### Check or create the profile
+
+A fresh `DSH_HOME` has no profiles. Installing into a missing name creates only a bare profile, without the web app that the plugin fronts, and a Host booted from it waits for the `webServer` and `connection` services that never arrive.
+
+First check whether the profile exists and already contains the web app, using `dsh --profile <name> --dump-config`. On a fresh `DSH_HOME` the check fails at once:
+
+```sh
+dsh --profile portal --dump-config
+```
+
+The command prints the composed profile tree and exits with `dsh: profile "<name>" does not exist` when the profile is missing. That error suggests creating the profile with `dsh plugin --profile portal add <package>`; accept that only if a bare profile is what you want, because the suggestion creates a profile without the web app. An existing profile can also lack the web app, so confirm the printed tree includes the web app, for example `@deepseek-ai/dsh-web-app`, before you rely on it. Profiles are plain directories under `$DSH_HOME/profiles` (`%DSH_HOME%\profiles` on Windows), so you can list that directory instead.
+
+Only for a new or disposable profile, bootstrap the shipped web template and print the result without booting:
+
+```sh
+dsh --profile portal --from-default-profile web --dump-config
+```
+
+**Warning**: this replaces the named profile with a fresh copy of the shipped web template and drops every plugin installed in it. It does not merge. Bootstrap only a custom profile name: a shipped profile name such as `web`, `headless` or `desktop` cannot be a custom profile target, so the CLI refuses it with a message such as `dsh: profile "web" names shipped profile "web" and cannot be a custom profile target; omit --from-default-profile to use it`. The `desktop` profile is additionally app-managed and refuses with its own message. Run the check above first, and bootstrap only when you can discard the profile. For a new profile, the check reports that the name does not exist and the bootstrap creates it.
+
+The `desktop` profile is managed by the Desktop app, not the CLI. Open the Desktop app once, and fully quit it before running `dsh plugin --profile desktop ...`; until then the command stops with `Open DeepSeek Harness Desktop once to initialize its profile`. The Desktop app also refuses to replace its profile, so `dsh --profile desktop --from-default-profile web` fails with `profile "desktop" is managed exclusively by the Electron application`. For a CLI-only setup, bootstrap a different name as above and install into that.
+
+### Install the bundle
+
+Install from the registry with `dsh plugin`, naming the profile you boot:
 
 ```sh
 dsh plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
-Use another profile name if you boot a different one. The install downloads the package into the profile, adds `@lucasholik/dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<profile>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon. To install without the registry, pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile desktop add /path/to/lucasholik-dsh-portal-0.1.0.tgz`.
+Use another profile name if you boot a different one, for example `dsh plugin --profile portal add @lucasholik/dsh-portal` after bootstrapping `portal`. The install downloads the package into the profile, adds `@lucasholik/dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<name>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
+
+The registry is the primary install path once the package has been published. If the registry lookup does not resolve the name yet, the packed tarball or the checkout path below installs the same bundle. Pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.1.0.tgz`.
 
 If `dsh` is not on `PATH`, call the executable by its full path. On macOS the desktop app bundles it at:
 
@@ -61,6 +89,20 @@ The bundle inserts one row with id `dsh-portal` (the package name is scoped, but
 ```
 
 A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
+
+### Boot the profile
+
+Open the Desktop app for the `desktop` profile. For a CLI profile, boot the profile you installed into by naming it with `--profile` and passing the web app's flags. The web app is the profile's default app, so this works without naming `web`:
+
+```sh
+dsh --profile portal --host 127.0.0.1 --port 0 --no-open
+```
+
+The Host prints a tokenised URL on a free port; use the part before `/?token=` as the origin. `--no-open` stops it opening a browser on the machine that runs it. Keep the Host on `--port 0`, which avoids the common case: when the listener binds the same address as the Host origin, its port must differ from the Host's GUI port, and activation otherwise fails with `listeners[0] targets the Host origin ...; the proxy cannot forward to itself`. Booting the Host on `--port 3088` while the example listener is on the same loopback address and port 3088 is exactly that case. A listener on a different address, for example the tailnet address, may reuse the Host's port. When a `tailscale serve` front or a bookmarked URL needs a stable port, set that port on the listener in the profile's `cordis.patch.yml` (the example above uses 3088), not on the Host.
+
+Do not add `web` after the profile name: `dsh --profile portal web --host ...` passes `web` to the app as an extra argument and is rejected. `dsh web` boots the shipped `web` profile without a custom profile, and `dsh --profile portal --help` shows the app flags that profile accepts. On Windows call the full path to `dsh`, or add its directory to `PATH`, as described above.
+
+The disposable-Host walkthrough under [Verifying against a real DSH web Host](#verifying-against-a-real-dsh-web-host) uses the same app flags; follow it only for the opt-in check, not to install.
 
 ### Restricting clients by source address
 
@@ -111,7 +153,7 @@ The plugin does not work on `0.2.3-alpha.4`; supporting it needs a new decision 
 
 ## Versioning and releases
 
-The package is published on npm as `@lucasholik/dsh-portal`, and its version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch.
+The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch.
 
 The package is still `0.x`, so the usual semver promises are reduced on purpose:
 
