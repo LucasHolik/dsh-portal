@@ -2,6 +2,10 @@
 
 ## Open
 
+None. The Phase 5 decisions D-021 and D-022 are closed below.
+
+## Closed
+
 ### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
 
 **Question**: should the plugin keep the tested 0.2.2-rc.5 floor while adding the newer Host contract and settings slot, or move to the newer DSH line only?
@@ -16,7 +20,11 @@
 
 **Recommendation**: A. One code line with two narrow seams is small, keeps the tested floor, and gives the installed Desktop release a supported path.
 
-**Decision**: pending the user's approval.
+**Choice**: A. Add a dual Host resolver (legacy `authenticatedUrl` or `webserver/entry-url`) and move the panel to `settings.section`, keep the 0.2.2-rc.5 floor, widen `engines.dsh` to cover 0.3.x, and release `0.3.0`.
+
+**Reason**: One code line with two narrow seams keeps the tested floor and gives the installed 0.3.0-rc.2 a supported path without duplicating the package. The stable settings slot and the event seam are both present on the tested releases.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-022. When is the first public release cut, and as which version?
 
@@ -32,11 +40,13 @@
 
 **Recommendation**: A. It avoids publishing a version that cannot run on the owner's current Desktop release, and the first public version therefore matches the newest tested line.
 
-**Decision**: pending the user's approval.
+**Choice**: A. Wait for Phase 5, then cut `0.3.0` as the first public release with the full tested range. The owner publishes manually with `npm publish --access public` after the Phase 5 pull request merges.
 
-The Phase 4 decisions D-014 to D-020 are closed below.
+**Reason**: It avoids publishing a version that cannot run on the owner's current Desktop release, so the first public version matches the newest tested line and the release process is proved once. The publish remains a deliberate human step (D-016).
 
-## Closed
+**Decided by**: the user, 2026-12-14.
+
+The Phase 4 decisions D-014 to D-020 follow.
 
 ### D-020. What should the compatibility job assert when the newest DSH breaks the Host contract?
 

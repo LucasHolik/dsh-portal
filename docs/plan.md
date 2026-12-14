@@ -2,7 +2,7 @@
 
 Scope: support the newest published DeepSeek Harness line while keeping the tested 0.2.2-rc.5 floor. The installed Desktop app now runs `0.3.0-rc.2`, which is outside the declared `>=0.2.2-rc.5 <0.3.0` range. Releases `0.2.3-alpha.4` and `0.3.0-rc.2` removed `ctx.connection.authenticatedUrl` and deliver the tokenised entry URL through the `webserver/entry-url` event; they also removed the `settings.plugins.tab` client slot and the `@deepseek-ai/dsh-client-ui-settings-plugins` package. The plugin therefore needs two seams: a dual entry-URL resolver on the Host and a settings-page registration on the stable `settings.section` slot. No runtime dependency is added.
 
-Decisions: D-021 (support strategy and declared range) and D-022 (first-release timing and version) are open in [decisions.md](decisions.md).
+Decisions: D-021 (support strategy and declared range) and D-022 (first-release timing and version) are closed for option A in [decisions.md](decisions.md). The user approved the existing-test changes listed in the parts on 2026-12-14. Implementation continues on the existing `phase-5-dsh-compat` branch and pull request #7; do not open another pull request.
 
 Status values: `todo`, `in progress`, `done`.
 
@@ -24,7 +24,7 @@ On 2026-12-14 after Phase 4 merged as `b182bbc`: `npm test` reports 228 tests, 2
   - `test/index.test.mjs`: activation works with a legacy probe and with an event probe; a missing entry URL fails before an effect is registered; disposal awaits an asynchronous status route registration.
   - `test/status.test.mjs` and `test/cookie.test.mjs`: add the asynchronous-disposer and resolver cases without weakening the existing assertions.
 - **Acceptance criteria**: a disposable Host on 0.2.2-rc.5 and on 0.3.0-rc.2 activates, exchanges the cookie and serves the GUI; a context with neither seam fails with a named `CompatibilityError`; no tokenised URL is logged or returned; `git diff` contains no new dependency.
-- **Existing tests affected**: `test/compat.test.mjs` (probe shape and range), `test/index.test.mjs` (probe integration and async disposal), `test/package.test.mjs` (the exact `engines.dsh` and `engines.node` strings). These are merged contracts; the user's approval is needed before they change. `test/cookie.test.mjs` and `test/status.test.mjs` gain cases but keep their existing assertions.
+- **Existing tests affected**: `test/compat.test.mjs` (probe shape and range), `test/index.test.mjs` (probe integration and async disposal), `test/package.test.mjs` (the exact `engines.dsh` and `engines.node` strings). These are merged contracts and the user approved these changes on 2026-12-14. `test/cookie.test.mjs` and `test/status.test.mjs` gain cases but keep their existing assertions.
 - **Status**: todo
 - **Notes**: the event is `'webserver/entry-url'(baseUrl, entries)` with `{ label, url, open }` records appended synchronously; the token provider contributes `dsh web` with the signed URL. Emit it with the WebServer as `this`, as the 0.3.0 WebApp does. `ctx.webServer.getOrigin()` is unchanged. `ctx.connection.fetch.register` returns a disposer that resolves a promise in 0.3.
 
@@ -44,7 +44,7 @@ On 2026-12-14 after Phase 4 merged as `b182bbc`: `npm test` reports 228 tests, 2
   - `test/docs.test.mjs`: the panel is described as read-only under Settings and the guide does not name the removed path.
   - Static proof against the running 0.3.0-rc.2 client: `settings.section` is available and the registration binds; a served module check on a disposable 0.3 profile.
 - **Acceptance criteria**: the package injects only packages that both supported lines mount; the page registers in `settings.section`; the panel stays read-only and browser-free in the default suite; the client module still has no primitives import and no `document.body` write. The rendered appearance is confirmed by the user in the Desktop app when they can, and reported unverified otherwise.
-- **Existing tests affected**: `test/client.test.mjs` and `test/package.test.mjs`, because the slot name and the injected package change. The user's approval is needed. `test/docs.test.mjs` may gain an assertion but must keep the existing security checks.
+- **Existing tests affected**: `test/client.test.mjs` and `test/package.test.mjs`, because the slot name and the injected package change. The user approved these changes on 2026-12-14. `test/docs.test.mjs` may gain an assertion but must keep the existing security checks.
 - **Status**: todo
 - **Notes**: 0.2.2-rc.5 still mounts `@deepseek-ai/dsh-client-ui-settings-plugins` and the `settings.plugins.tab` slot; 0.2.3-alpha.4 and 0.3.0-rc.2 do not. `settings.section` and `@deepseek-ai/dsh-client-ui-settings-general` are present on all three, so one registration covers the range. The slot owner renders the page under Settings and on the Plugins page. The client factory id stays the scoped package name and the locale namespace stays `dsh-portal`.
 
@@ -61,7 +61,7 @@ On 2026-12-14 after Phase 4 merged as `b182bbc`: `npm test` reports 228 tests, 2
   - Evidence: disposable-Host smoke on all three versions, `test/e2e.test.mjs` against 0.3.0-rc.2, `npm pack --dry-run` and `npm publish --dry-run`; no publish by an agent.
 - **Tests**: the helper and workflow tests above, a release test that bumps a disposable copy with the real package test and runs the post-bump gates, and the recorded disposable-Host and end-to-end evidence. The matrix result is recorded in the README and the phase retirement.
 - **Acceptance criteria**: the blocking jobs are green on the floor and the newest supported release; the probe records the newest out-of-range release without gating; all three versions pass install, listener, allowlist and status checks; a release commit with a bumped version passes the full suite; the README states the declared range and every tested version; `engines.dsh` matches the evidence; no token appears in a log.
-- **Existing tests affected**: `test/host-smoke.test.mjs`, `test/workflow.test.mjs`, `test/package.test.mjs` (range and version assertion), `test/release.test.mjs` (post-bump gates) and possibly `test/docs.test.mjs` (compatibility copy). The user's approval is needed.
+- **Existing tests affected**: `test/host-smoke.test.mjs`, `test/workflow.test.mjs`, `test/package.test.mjs` (range and version assertion), `test/release.test.mjs` (post-bump gates) and possibly `test/docs.test.mjs` (compatibility copy). The user approved these changes on 2026-12-14.
 - **Status**: todo
 - **Notes**: D-020's gating rule is replaced by D-021 when it closes. `0.3.0` is a minor release under the 0.x policy because it adds support for a new DSH line and moves the panel to a new settings page. If the owner publishes `0.2.0` before this phase, `0.3.0` remains the next minor; if not, `0.3.0` can be the first public release. The publish command stays `npm publish --access public`, run by the owner.
 
@@ -69,10 +69,12 @@ On 2026-12-14 after Phase 4 merged as `b182bbc`: `npm test` reports 228 tests, 2
 
 For every part, run `npm test` quietly, `npm run lint`, `npm run format:check`, `npm run typecheck` and `git diff --check`. Keep the default suite fast and free of DSH, internet, browser and tailnet dependencies. CI is the only place that installs DSH or boots a Host. No existing test changes without the approval recorded here; every other part adds tests.
 
-After all three parts are approved, retire Phase 5 into `docs/completed_plan.md`, update the README and `ARCHITECTURE.md` for the released range and the settings page, reconcile the decisions, bugs and edge cases, and open a pull request to `main`. Do not merge it without the user's explicit approval.
+After all three parts are approved, retire Phase 5 into `docs/completed_plan.md`, update the README and `ARCHITECTURE.md` for the released range and the settings page, reconcile the decisions, bugs and edge cases, and commit to the existing `phase-5-dsh-compat` branch and pull request #7. Do not open another pull request, and do not merge #7 without the user's explicit approval.
 
 ## Session plan and deferred items
 
 The session cap is three parts. Phase 5 fits one session. Model routing note: the harness exposes one route, `opencode-go/deepseek-v4.1-flash`, so every implementer and reviewer inherits the session model; Parts 1 and 2 are flagged high and still run on it. No unavailable model id is passed.
+
+Approvals recorded on 2026-12-14: D-021 option A (dual seam, keep the 0.2.2-rc.5 floor, widen the range, release `0.3.0`), D-022 option A (wait for Phase 5 and publish `0.3.0` manually), and the existing-test changes in Parts 1 to 3. The owner publishes after the phase merges; an agent never publishes.
 
 Deferred beyond Phase 5: any `0.4.x` support needs a new decision and a new matrix; the panel's visual check needs the user's browser; E-003, E-014, E-017 and E-019 remain not handled and are documented.
