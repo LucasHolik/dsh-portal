@@ -280,6 +280,22 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by `src/compat.js` (the named `CompatibilityError`), the blocking `supported` job and the non-gating `probe` job in `.github/workflows/compat.yml`, and the README matrix (D-020). Not repaired: supporting `0.2.3` needs a new decision and a seam on `webserver/entry-url`; `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`.
 
+### E-038. The CI runner has no pnpm, so the bundle install falls back
+
+**Situation**: `dsh plugin add` forwards to pnpm. On a clean GitHub runner with an npm-installed DSH there is no pnpm, so the bundle install fails; locally with the desktop CLI it succeeds because that environment ships pnpm.
+
+**Expected behaviour**: the smoke still installs the plugin and proves the Host paths, and reports which install shape it used.
+
+**Status**: handled by the helper's documented insert-row fallback. The compat run reports `install=insert` and still proves retry, status and proxy; the bundle install path was proved locally with the desktop CLI. The README install command still assumes pnpm is available, which is DSH's own requirement; the release documentation should mention it.
+
+### E-039. The e2e workflow cannot be dispatched before it is on the default branch
+
+**Situation**: `.github/workflows/e2e.yml` uses `workflow_dispatch` and a schedule. GitHub resolves both against the default branch, so on `phase-4-release` the REST dispatch returns 404 even though the file exists on the branch.
+
+**Expected behaviour**: the manual dispatch and the first scheduled run happen once the file is on `main`; until then the job is proved locally and by static review.
+
+**Status**: not handled by the repository, because this is a GitHub rule. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5 and 0.2.3-alpha.4, and the workflow is guarded by `test/workflow.test.mjs`; the first real dispatch is deferred to after the Phase 4 pull request merges, and is recorded as an open verification for the next session.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
