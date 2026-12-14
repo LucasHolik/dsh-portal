@@ -13,7 +13,7 @@ Open the DeepSeek Harness Web GUI that is already running on your computer from 
 - Retries a listener that cannot bind yet, for example a tailnet address that Tailscale has not brought up, with indefinite exponential back-off from 1 s to a 30 s cap, and keeps the Host running when a listener fails for good, so a bind failure no longer needs a Host restart.
 - Checks the Host contract at activation, so a changed DSH release fails with a message naming the missing service and the tested DSH range instead of an obscure error, and refuses a listener that would target the Host origin itself.
 - Optionally restricts each listener to a set of IPv4 or IPv6 addresses and CIDRs, so one listener can serve a single phone while another serves the tailnet range.
-- Shows a read-only status panel in the existing GUI, under Settings, Built-in plugins, Portal listeners, with each listener's state, its last error and the clients it allows. It reads a token-free route on the same origin and never edits anything.
+- Shows a read-only status panel in the existing GUI, under Settings, Portal listeners, with each listener's state, its last error and the clients it allows. The page also appears on the Plugins page. It reads a token-free route on the same origin and never edits anything.
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
@@ -116,7 +116,7 @@ The listener remains the security boundary. An allowlist narrows who can reach i
 
 ### Status panel
 
-Open Settings, then Built-in plugins, then the Portal listeners tab. It lists every configured listener with its address and port, its state (`starting`, `listening`, `retrying`, `failed` or `closed`), its last error and the addresses it allows, reading `All addresses` when the listener has no `allow` list. A listener that is `listening` again after a failure keeps its last error, labelled as recovered, so the history is visible without implying it is still broken.
+Open Settings, then Portal listeners. The page also appears on the Plugins page. It lists every configured listener with its address and port, its state (`starting`, `listening`, `retrying`, `failed` or `closed`), its last error and the addresses it allows, reading `All addresses` when the listener has no `allow` list. A listener that is `listening` again after a failure keeps its last error, labelled as recovered, so the history is visible without implying it is still broken.
 
 The panel is read-only and shows listener state only. Editing stays in the profile's `cordis.patch.yml`, and a configuration change needs a Host reload. It reads a token-free status route on the same origin every five seconds while visible, pauses while the tab is hidden, keeps the last good reading with a stale note when a refresh fails, and never sends a token or cookie to the page. The structured log lines remain the fallback when no browser is open.
 

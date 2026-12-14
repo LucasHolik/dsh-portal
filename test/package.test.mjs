@@ -220,7 +220,11 @@ test('declares the client manifest for the Web GUI', () => {
   assert.equal(manifest.dsh.client.immediately, true)
   assert.deepEqual(manifest.dsh.client.inject, [
     '@deepseek-ai/dsh-client-locale',
-    '@deepseek-ai/dsh-client-ui-settings-plugins',
+    '@deepseek-ai/dsh-client-ui-settings-general',
   ])
+  assert.ok(
+    !manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings-plugins'),
+    'the removed settings-plugins package must not be injected',
+  )
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
 })

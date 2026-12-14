@@ -190,11 +190,11 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 ### E-027. The Settings tab is visited and then hidden
 
-**Situation**: the user opens Portal listeners, then switches to another Built-in plugins tab. The section keeps a visited tab mounted while hidden.
+**Situation**: the user opens Portal listeners, then switches to another settings page or view. The settings shell may keep a visited section mounted while it is hidden or detached.
 
 **Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The page now registers in `settings.section`, so the settings shell owns visibility. The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
 
 ### E-028. A status read hangs
 
@@ -310,7 +310,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the panel registers in the successor slot or is reported missing; it never throws, blanks another settings page, or writes outside its component.
 
-**Status**: not handled; Phase 5, Part 2 moves the page to the stable `settings.section` slot and proves the slot exists on 0.3.0-rc.2. The client cannot report a missing slot to the Host log, so a future removal remains a compatibility risk covered by CI and the user's visual check.
+**Status**: handled for the current range in Phase 5, Part 2. The page registers in `settings.section` through `@deepseek-ai/dsh-client-ui-settings-general` with id `portal`, order 30 and the Portal listeners label, and the panel renders with no props. `cordis_inspect` on the running 0.3.0-rc.2 client confirmed the slot exists and its catalog states Settings shows every entry while the Plugins page also shows the registering bundle row; a served-module check on a disposable 0.3.0-rc.2 profile found the module listed in `__DSH_BOOT__` and the served batch containing the `settings.section` registration. Tests: `registers and disposes the settings.section page and renders it with no props` in `test/client.test.mjs`, the inject assertion in `test/package.test.mjs` and the Settings copy assertion in `test/docs.test.mjs`. The client cannot report a missing slot to the Host log, so a future removal remains a compatibility risk covered by CI and the user's visual check; the rendered appearance remains unverified without the owner's browser.
 
 ### E-043. The 0.3 token provider registers its entry-URL listener after plugin activation
 

@@ -293,7 +293,7 @@ Remove the ufw rule with `sudo ufw delete allow from 192.168.1.50 to any port 30
 
 1. Install Tailscale on the second device and sign in to the same tailnet. A device outside the tailnet is an internet client and this guide does not support it.
 2. Open the portal URL, for example `https://<machine>.<tailnet>.ts.net`. You should see the DSH Web GUI directly.
-3. Open Settings, Built-in plugins, Portal listeners. The panel should show the listener as `Listening` and the allowlist you configured (or `All addresses`).
+3. Open Settings, Portal listeners (the page also appears on the Plugins page). The panel should show the listener as `Listening` and the allowlist you configured (or `All addresses`).
 4. Make one harmless owner-level check that the GUI is really working, for example open an existing conversation; do not change settings while testing.
 5. If the GUI fails but the panel says `Listening`, work through the failure modes above. The panel does not test reachability.
 
@@ -325,7 +325,7 @@ Tailscale ACLs and the plugin's `allow` list are different layers. The ACL decid
 
 ## The status panel is read-only
 
-The panel under Settings, Built-in plugins, Portal listeners is a read-only view. It shows each configured listener's address and port, its state, its last error and its configured `allow` list. It does not edit the configuration, start or stop a listener, enforce the allowlist, make authentication decisions, or change a Tailscale policy. Configuration changes stay in the profile's `cordis.patch.yml` and need a Host reload.
+The panel under Settings, Portal listeners is a read-only view (it also appears on the Plugins page). It shows each configured listener's address and port, its state, its last error and its configured `allow` list. It does not edit the configuration, start or stop a listener, enforce the allowlist, make authentication decisions, or change a Tailscale policy. Configuration changes stay in the profile's `cordis.patch.yml` and need a Host reload.
 
 The panel reports listener state and the configured allowlist only. It does not prove that a listener is reachable, that `tailscale serve` is configured, that the Host origin still exists, or that your ACLs admit the device you are holding. A listener can be `listening` and still be unusable from another device (E-003 and E-014). Use it as a diagnostic view, not as a guarantee of availability or security.
 

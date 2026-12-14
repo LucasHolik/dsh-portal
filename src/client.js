@@ -751,8 +751,10 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Register the tab label and the read-only status panel. The panel reads the
-     * Host route with an ordinary same-origin fetch; there is no push channel.
+     * Register the settings page and the read-only status panel. The panel reads
+     * the Host route with an ordinary same-origin fetch; there is no push
+     * channel. The section owner's `close` and standard props are ignored, so
+     * the panel renders with no props.
      *
      * @param {object} ctx Cordis client context.
      */
@@ -760,14 +762,13 @@ window.__ModuleLoader__.load({
       const t = ctx.locale.bind(NS)
       ctx.effect(() => ctx.locale.register(NS, { en }), 'dsh-portal: locale')
 
-      ctx.slots.inject('settings.plugins.tab', () =>
+      ctx.slots.inject('settings.section', () =>
         ctx.slots.register(
           {
-            name: 'settings.plugins.tab',
+            name: 'settings.section',
             id: 'portal',
-            order: 20,
+            order: 30,
             label: () => t('tab'),
-            locale: NS,
           },
           PortalPanel,
         ),
