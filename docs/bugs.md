@@ -2,7 +2,17 @@
 
 ## Open
 
-None.
+### B-008. The release commit fails CI because the package test pins the version
+
+**Description**: `test/package.test.mjs` asserts that `package.json` version is exactly `0.1.0`. `user-scripts/release.mjs` runs the gates before `npm version`, then commits only `package.json` and `package-lock.json`. The release commit therefore carries a version that the merged test rejects, so `npm test` is red on the release commit locally and in CI even though every gate passed before the bump.
+
+**Steps to reproduce**: on a clean `main`, run `user-scripts/release.sh 0.2.0` in a disposable clone; after the release commit, run `npm test`. It fails at the version assertion in `test/package.test.mjs`.
+
+**Severity**: high (blocks a clean release; no data loss)
+
+**Location**: `test/package.test.mjs` version assertion; `user-scripts/release.mjs` `runGates` and `bumpAndCommit`
+
+**Status**: open. Planned for Phase 5, Part 3: assert a strict `X.Y.Z` version and agreement with the lockfile instead of the literal `0.1.0`, run the gates again after the bump before committing, and prove a bump of a disposable copy with the real suite stays green. The merged test change needs the user's approval.
 
 ## Fixed
 

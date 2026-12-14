@@ -22,7 +22,7 @@
 
 **Question**: should the owner publish `0.2.0` now, which supports only DSH 0.2.2-rc.5, or wait for Phase 5 and publish `0.3.0`, which also supports 0.2.3-alpha.4 and 0.3.0-rc.2?
 
-**Context**: `@lucasholik/dsh-portal` is not published. The release helper and [`docs/RELEASING.md`](RELEASING.md) are ready. A published `0.2.0` would install and work on 0.2.2-rc.5, including its panel, but `engines.dsh` would refuse the installed 0.3.0-rc.2. Phase 5 adds the newer support and moves the panel to the settings page that 0.2.3 and 0.3 require.
+**Context**: `@lucasholik/dsh-portal` is not published. The release helper and [`docs/RELEASING.md`](RELEASING.md) are ready. A published `0.2.0` would install and work on 0.2.2-rc.5, including its panel, but `engines.dsh` would refuse the installed 0.3.0-rc.2. Phase 5 adds the newer support and moves the panel to the settings page that 0.2.3 and 0.3 require. The release path is currently blocked by B-008: the release commit would fail the suite because `test/package.test.mjs` pins `0.1.0`; Phase 5, Part 3 fixes that before any publish.
 
 **Options**:
 
