@@ -487,16 +487,64 @@ function textOf(node) {
 }
 
 /**
- * The locale-formatted time token of a visible "Updated" line. The panel
- * formats times in the client locale, so a test must not assume a colon
- * separator or Latin digits.
- *
- * @param {unknown} node
- * @returns {string | null}
+ * A fixed clock for the tests that assert the rendered time. The expected
+ * string is computed with the same call the panel makes, so the assertions
+ * hold for any locale or time zone.
  */
-function updatedTimeToken(node) {
-  const match = /^Updated (\S+)$/.exec(textOf(node))
-  return match === null ? null : match[1]
+const FIXED_NOW = Date.UTC(2026, 0, 2, 14, 4, 5)
+
+/**
+ * Run a callback with a frozen clock. The panel reads `Date.now()`, so the
+ * global `Date` is swapped for a subclass whose static `now()` returns `ms`.
+ * Constructing a date with an argument still behaves exactly like the real
+ * constructor, because the subclass adds no constructor of its own. The
+ * original `Date` is restored even when the callback throws.
+ *
+ * @template T
+ * @param {number} ms
+ * @param {() => T | Promise<T>} callback
+ * @returns {Promise<T>}
+ */
+async function withFixedNow(ms, callback) {
+  const RealDate = globalThis.Date
+  class FixedDate extends RealDate {
+    /** @returns {number} */
+    static now() {
+      return ms
+    }
+  }
+  globalThis.Date = /** @type {any} */ (FixedDate)
+  try {
+    return await callback()
+  } finally {
+    globalThis.Date = RealDate
+  }
+}
+
+/**
+ * Format a timestamp with the same `Intl` call the panel makes, so the
+ * expected line carries the locale's separators, digit set and day-period
+ * suffix instead of assuming a colon-separated Latin `HH:MM`.
+ *
+ * @param {number} ms
+ * @returns {string}
+ */
+function expectedTime(ms) {
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+/** @param {number} ms @returns {string} */
+function expectedUpdatedLine(ms) {
+  return `Updated ${expectedTime(ms)}`
+}
+
+/** @param {number} ms @returns {string} */
+function expectedStaleLine(ms) {
+  return `Status could not be refreshed. Showing the last good reading from ${expectedTime(ms)}.`
 }
 
 /**
@@ -705,52 +753,61 @@ test('keeps the last good snapshot and marks it stale after a failed refresh', a
     lastError: null,
     allow: ['100.64.0.0/10'],
   }
-  const panel = await mountPanel({
-    fetch: async () => {
-      if (mode === 'ok') return jsonResponse({ listeners: [listener] })
-      if (mode === 'missing') return notFoundResponse()
-      throw new TypeError('network is down')
-    },
+  await withFixedNow(FIXED_NOW, async () => {
+    const panel = await mountPanel({
+      fetch: async () => {
+        if (mode === 'ok') return jsonResponse({ listeners: [listener] })
+        if (mode === 'missing') return notFoundResponse()
+        throw new TypeError('network is down')
+      },
+    })
+    try {
+      await flush()
+      assert.equal(
+        textOf(find(panel.renderer.tree, hasClass('dsh-portal-target'))),
+        '10.0.0.5:8443',
+      )
+
+      mode = 'network'
+      clickRefresh(panel.renderer.tree)
+      await flush()
+
+      assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-list')), 'the list should survive')
+      assert.equal(
+        textOf(find(panel.renderer.tree, hasClass('dsh-portal-target'))),
+        '10.0.0.5:8443',
+      )
+      const updated = find(panel.renderer.tree, hasClass('dsh-portal-updated'))
+      assert.ok(updated, 'the last good reading should keep its updated line')
+      assert.equal(
+        textOf(updated),
+        expectedUpdatedLine(FIXED_NOW),
+        'the updated line should render the frozen time exactly',
+      )
+      const stale = find(panel.renderer.tree, hasClass('dsh-portal-stale'))
+      assert.ok(stale, 'a stale note should be shown')
+      assert.equal(
+        textOf(stale),
+        expectedStaleLine(FIXED_NOW),
+        'the stale note should render the frozen time exactly',
+      )
+      assert.equal(stale.props.role, undefined, 'the stale note must not be a live region')
+
+      const live = findAll(panel.renderer.tree, (element) => element.props.role === 'status')
+      assert.equal(live.length, 1, 'there should be exactly one persistent live region')
+      assert.equal(textOf(live[0]), '', 'polling failures should not be announced')
+
+      // A 404 after a good reading is a refresh failure, not a verdict about
+      // the portal, so the snapshot still survives.
+      mode = 'missing'
+      clickRefresh(panel.renderer.tree)
+      await flush()
+      assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-list')), 'the list should survive')
+      assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-stale')))
+    } finally {
+      panel.restore()
+    }
   })
-  try {
-    await flush()
-    assert.equal(textOf(find(panel.renderer.tree, hasClass('dsh-portal-target'))), '10.0.0.5:8443')
-
-    mode = 'network'
-    clickRefresh(panel.renderer.tree)
-    await flush()
-
-    assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-list')), 'the list should survive')
-    assert.equal(textOf(find(panel.renderer.tree, hasClass('dsh-portal-target'))), '10.0.0.5:8443')
-    const stale = find(panel.renderer.tree, hasClass('dsh-portal-stale'))
-    assert.ok(stale, 'a stale note should be shown')
-    const updatedToken = updatedTimeToken(find(panel.renderer.tree, hasClass('dsh-portal-updated')))
-    assert.ok(updatedToken !== null, 'the last good reading should keep its updated line')
-    const staleText = textOf(stale)
-    assert.match(
-      staleText,
-      /^Status could not be refreshed\. Showing the last good reading from \S+\.$/,
-    )
-    assert.ok(
-      staleText.includes(updatedToken),
-      'the stale note should repeat the same locale time as the updated line',
-    )
-    assert.equal(stale.props.role, undefined, 'the stale note must not be a live region')
-
-    const live = findAll(panel.renderer.tree, (element) => element.props.role === 'status')
-    assert.equal(live.length, 1, 'there should be exactly one persistent live region')
-    assert.equal(textOf(live[0]), '', 'polling failures should not be announced')
-
-    // A 404 after a good reading is a refresh failure, not a verdict about the
-    // portal, so the snapshot still survives.
-    mode = 'missing'
-    clickRefresh(panel.renderer.tree)
-    await flush()
-    assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-list')), 'the list should survive')
-    assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-stale')))
-  } finally {
-    panel.restore()
-  }
 })
 
 test('shows the no-listener and error copy only when there has never been a snapshot', async () => {
@@ -793,42 +850,48 @@ test('shows the no-listener and error copy only when there has never been a snap
 test('marks the panel and button busy while reading, then shows the updated time', async () => {
   const gate = createGate()
 
-  const panel = await mountPanel({ fetch: () => gate.promise })
-  try {
-    await flush()
+  await withFixedNow(FIXED_NOW, async () => {
+    const panel = await mountPanel({ fetch: () => gate.promise })
+    try {
+      await flush()
 
-    let section = find(panel.renderer.tree, (element) => element.type === 'section')
-    let button = find(panel.renderer.tree, (element) => element.type === 'button')
-    assert.equal(section.props['aria-busy'], 'true')
-    assert.equal(button.props.disabled, true)
-    assert.equal(textOf(button), 'Refreshing')
+      let section = find(panel.renderer.tree, (element) => element.type === 'section')
+      let button = find(panel.renderer.tree, (element) => element.type === 'button')
+      assert.equal(section.props['aria-busy'], 'true')
+      assert.equal(button.props.disabled, true)
+      assert.equal(textOf(button), 'Refreshing')
 
-    const live = findAll(panel.renderer.tree, (element) => element.props.role === 'status')
-    assert.equal(live.length, 1)
-    assert.equal(textOf(live[0]), 'Loading listener status...')
-    const loading = find(panel.renderer.tree, hasClass('dsh-portal-message'))
-    assert.equal(loading.props.role, undefined, 'the visible message is not the live region')
+      const live = findAll(panel.renderer.tree, (element) => element.props.role === 'status')
+      assert.equal(live.length, 1)
+      assert.equal(textOf(live[0]), 'Loading listener status...')
+      const loading = find(panel.renderer.tree, hasClass('dsh-portal-message'))
+      assert.equal(loading.props.role, undefined, 'the visible message is not the live region')
 
-    gate.resolve(jsonResponse({ listeners: [] }))
-    await flush()
+      gate.resolve(jsonResponse({ listeners: [] }))
+      await flush()
 
-    section = find(panel.renderer.tree, (element) => element.type === 'section')
-    button = find(panel.renderer.tree, (element) => element.type === 'button')
-    assert.equal(section.props['aria-busy'], 'false')
-    assert.equal(button.props.disabled, false)
-    assert.equal(textOf(button), 'Refresh')
+      section = find(panel.renderer.tree, (element) => element.type === 'section')
+      button = find(panel.renderer.tree, (element) => element.type === 'button')
+      assert.equal(section.props['aria-busy'], 'false')
+      assert.equal(button.props.disabled, false)
+      assert.equal(textOf(button), 'Refresh')
 
-    const updated = find(panel.renderer.tree, hasClass('dsh-portal-updated'))
-    assert.ok(updated, 'a successful read should show the updated time')
-    assert.ok(updatedTimeToken(updated) !== null, `unexpected updated line: ${textOf(updated)}`)
-    assert.equal(updated.props.role, undefined, 'the updated line must not be a live region')
-    assert.equal(
-      textOf(find(panel.renderer.tree, (element) => element.props.role === 'status')),
-      '',
-    )
-  } finally {
-    panel.restore()
-  }
+      const updated = find(panel.renderer.tree, hasClass('dsh-portal-updated'))
+      assert.ok(updated, 'a successful read should show the updated time')
+      assert.equal(
+        textOf(updated),
+        expectedUpdatedLine(FIXED_NOW),
+        'the updated line should render the frozen time exactly',
+      )
+      assert.equal(updated.props.role, undefined, 'the updated line must not be a live region')
+      assert.equal(
+        textOf(find(panel.renderer.tree, (element) => element.props.role === 'status')),
+        '',
+      )
+    } finally {
+      panel.restore()
+    }
+  })
 })
 
 test('pauses polling while hidden, never overlaps reads, and aborts a hung read', async () => {

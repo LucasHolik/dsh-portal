@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is in progress: Parts 1 and 2 (retry, self-proxy rejection, the compatibility probe and the source-address allowlist) are approved; the status panel remains.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is complete: retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status panel are approved.
 
 ## Listener
 
@@ -185,6 +185,56 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the request still reaches the fixed loopback origin and cannot escape it; normalising the path is acceptable.
 
 **Status**: handled by design: the proxy rebuilds the target from the `new URL` pathname and query, so the dial target is fixed, dot segments are normalised and `OPTIONS *` becomes `/*`. Not separately tested.
+
+## Status panel
+
+### E-027. The Settings tab is visited and then hidden
+
+**Situation**: the user opens Portal listeners, then switches to another Built-in plugins tab. The section keeps a visited tab mounted while hidden.
+
+**Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
+
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+
+### E-028. A status read hangs
+
+**Situation**: the Host route does not answer, or answers after the panel has moved on.
+
+**Expected behaviour**: a hung read is abandoned, a late result is discarded, and another read is never overlapped.
+
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3). Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; unmount aborts the read.
+
+### E-029. A refresh fails after a good reading
+
+**Situation**: a poll or Refresh rejects, returns a `404` or returns malformed JSON after the panel already holds a snapshot.
+
+**Expected behaviour**: the last good snapshot stays visible with a stale note and its time, not the "not active" copy, and nothing is announced as an error.
+
+**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy.
+
+### E-030. The slot injects no `t` function
+
+**Situation**: the registration's locale seat is absent in a changed client shell.
+
+**Expected behaviour**: the panel does not throw and blank the slot entry.
+
+**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3). The registration still declares the `locale` namespace; the fallback only prevents a crash.
+
+### E-031. The active locale formats a time without a colon or with a day period
+
+**Situation**: the client locale renders `14.04` (Finnish) or `14:04 น.` (Thai), or uses non-Latin digits such as `١٤:٠٤`.
+
+**Expected behaviour**: the panel shows the correct locale time, and the test suite does not depend on the agent's own locale.
+
+**Status**: handled by the exact frozen-clock assertions in `test/client.test.mjs` (Phase 3, Part 3), which compute the expected line with the same `Intl` call as the panel and pass under default, `th_TH`, `fi_FI` and `ar_EG`. Mutation checks reject `Updated undefined`, an empty time, a one-minute shift, a 12-hour format, a changed separator and a stripped Thai suffix.
+
+### E-032. A listener recovers but keeps its last error
+
+**Situation**: a listener retried, reached `listening`, and its snapshot still carries the earlier failure.
+
+**Expected behaviour**: the panel labels the error as recovered and does not paint it red as if the listener were still failing.
+
+**Status**: handled by `shows a recovered listener with a neutral treatment and errors red only while failing` in `test/client.test.mjs` (Phase 3, Part 3). Red is reserved for `retrying` and `failed`.
 
 ## Operations
 

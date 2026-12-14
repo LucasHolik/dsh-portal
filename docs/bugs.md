@@ -6,6 +6,30 @@ None.
 
 ## Fixed
 
+### B-006. A recovered listener read as broken and a failed refresh blanked a good snapshot
+
+**Description**: the status panel painted a `listening` listener's retained last error in red under "Last error", so a listener that had recovered still looked broken. A single failed poll or `404` replaced a good snapshot with the "portal is not active" copy, which is false for a transient blip and offered no next step.
+
+**Steps to reproduce**: let a listener retry `EADDRINUSE` and then recover; open the panel. Then fail one poll after a good reading.
+
+**Severity**: low (display only; no wrong state was acted on)
+
+**Location**: `src/client.js`, the last-error and outcome rendering
+
+**Status**: fixed before the part was committed, from the required UI/UX review. A retained error on a `listening` listener is labelled as recovered with a neutral colour, red is reserved for `retrying` and `failed`, and a failed read keeps the last snapshot with a stale note and its time. Regression tests: `shows a recovered listener with a neutral treatment and errors red only while failing`, `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs`.
+
+### B-007. A panel test assumed a colon-separated time, so it failed under other locales
+
+**Description**: the `Updated` and stale-note assertions parsed a `HH:MM` token. Under Thai the panel correctly renders `14:04 น.` and the assertion returned null, failing the suite; `LC_ALL=th_TH.UTF-8` gave 169 pass, 2 fail.
+
+**Steps to reproduce**: run `npm test` with `LC_ALL=th_TH.UTF-8 LANG=th_TH.UTF-8`.
+
+**Severity**: low (test portability, not a product defect)
+
+**Location**: `test/client.test.mjs`, time assertions
+
+**Status**: fixed before the part was committed. `withFixedNow` freezes the panel clock and the test compares the full `Updated` and stale lines against the same `Intl` call the panel uses, so separators, digit sets and a day-period suffix are covered. The suite passes under `th_TH`, `fi_FI` and `ar_EG`.
+
 ### B-001. A NUL byte in an IPv6 zone failed activation with a Node error instead of a ConfigError
 
 **Description**: `resolveConfig` accepted an IPv6 zone containing a NUL byte. `server.listen` then threw `ERR_INVALID_ARG_VALUE`, so activation failed with a Node error that did not name the configuration field. Earlier listeners were still closed by the transactional teardown.

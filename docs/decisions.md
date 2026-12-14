@@ -6,6 +6,25 @@ None. Every decision needed for Phase 3 is closed below.
 
 ## Closed
 
+### D-013. How does the read-only status panel read live Host state?
+
+**Question**: how should the client half show each listener's state, last error and configured allowlist without a new dependency, a custom app or a new transport?
+
+**Context**: D-010 chose a read-only panel in the existing Web GUI. Host plugins can expose Typert Remotes, but strict descriptors require generated code, and `ctx.remote` on the client is the call surface for those generated namespaces. The panel needs a small, plugin-owned value, not session data, so `wire.view` is the wrong seam. A new HTTP transport or an `/api` route outside the existing fence would add surface and bypass browser authentication.
+
+**Options**:
+
+- Exact Fetch route on the existing `/api` bridge: `ctx.connection.fetch.register` on the Host, an ordinary same-origin `fetch` in the client. No dependency, no codegen, inside the existing Host/Origin and browser authentication fence.
+- A Typert Remote namespace: generated descriptors and codegen, so not supportable in plain ESM JavaScript without extra packages.
+- A `ctx.webServer` route: outside the `/api` fence, so unauthenticated relative to the GUI.
+- A `wire.view` projection: session-derived data, wrong domain for listener state.
+
+**Choice**: an exact Fetch route at `/api/dsh-portal/status`, registered only when the seam exists and for a non-empty listener configuration, with a five-second poll while the panel is visible, a pause when the tab is not rendered, a per-read abort timeout and retention of the last good snapshot with a stale note. The client module is a classic script in the `settings.plugins.tab` slot.
+
+**Reason**: the route gives the panel live plugin-owned state with no dependency, no new transport and no codegen, and it reuses the existing authentication and trust fence. There is no push channel for plugin state, so the panel polls. Retention and the pause keep a transient failure and a hidden tab from degrading the reading or wasting work. The panel stays read-only; editing remains in the profile's `cordis.patch.yml`.
+
+**Decided by**: the overseer, under the user's instruction to implement `docs/plan.md`, 2026-12-14.
+
 ### D-010. How should listener state be reported?
 
 **Question**: how should the plugin report whether each listener is starting, listening, retrying or failed?
