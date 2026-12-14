@@ -543,3 +543,120 @@ test('serves the activated certificate after the files are rotated and removed',
     await expectRefused(port)
   }
 })
+
+test('reads TLS material once at activation and reuses it across a retry', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-portal-tls-retry-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+
+  const liveCert = join(directory, 'live-cert.pem')
+  const liveKey = join(directory, 'live-key.pem')
+  copyFileSync(certFile, liveCert)
+  copyFileSync(keyFile, liveKey)
+
+  const blocker = createServer()
+  const address = await listen(blocker, '127.0.0.1', 0)
+  const port = address.port
+  t.after(() => closeQuietly(blocker))
+
+  const stub = await startStubOrigin(t)
+  /** @type {string[]} */
+  const entries = []
+  /** @type {{ name: string | undefined, dispose: () => void }[]} */
+  const effects = []
+  const ctx = {
+    effects,
+    logger: {
+      /** @param {string} message */
+      info(message) {
+        entries.push(message)
+      },
+      /** @param {string} message */
+      warn(message) {
+        entries.push(message)
+      },
+      /** @param {string} message */
+      error(message) {
+        entries.push(message)
+      },
+    },
+    webServer: { getOrigin: () => stub.origin },
+    connection: { authenticatedUrl: (url) => `${url}/?token=${TOKEN}` },
+    /**
+     * @param {() => () => void} callback
+     * @param {string} [name]
+     */
+    effect(callback, name) {
+      const dispose = callback()
+      effects.push({ name, dispose })
+      return dispose
+    },
+  }
+
+  apply(
+    ctx,
+    {
+      listeners: [{ address: '127.0.0.1', port, tls: { certFile: liveCert, keyFile: liveKey } }],
+    },
+    { retryBaseMs: 10, retryMaxMs: 20 },
+  )
+
+  try {
+    await waitFor(
+      () =>
+        entries.some((entry) => entry.includes('retrying') && entry.includes(`127.0.0.1:${port}`)),
+      'the retrying warning',
+    )
+
+    // The material was read at activation. Removing it before the retry means
+    // any attempt that re-read the files would fail instead of serving the
+    // original certificate.
+    unlinkSync(liveCert)
+    unlinkSync(liveKey)
+
+    await closeQuietly(blocker)
+    const response = await waitForHttps(port)
+    assert.equal(response.status, 200)
+    assert.equal(response.body, STUB_BODY)
+    assert.equal(response.fingerprint, EXPECTED_FINGERPRINT)
+  } finally {
+    disposeEffects(ctx)
+    await closeQuietly(blocker)
+  }
+})
+
+/**
+ * @param {() => boolean} predicate
+ * @param {string} description
+ * @param {number} [timeoutMs]
+ * @returns {Promise<void>}
+ */
+async function waitFor(predicate, description, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return
+    await delay(5)
+  }
+  assert.fail(`timed out waiting for ${description}`)
+}
+
+/**
+ * @param {number} port
+ * @param {number} [timeoutMs]
+ * @returns {Promise<{ status: number | undefined, headers: import('node:http').IncomingHttpHeaders, body: string, fingerprint: string | undefined }>}
+ */
+async function waitForHttps(port, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs
+  /** @type {unknown} */
+  let last
+  while (Date.now() < deadline) {
+    try {
+      const response = await get(port, { tls: true })
+      if (response.status === 200) return response
+      last = new Error(`port ${port} answered ${response.status}`)
+    } catch (error) {
+      last = error
+    }
+    await delay(10)
+  }
+  throw last ?? new Error(`no HTTPS response from port ${port}`)
+}

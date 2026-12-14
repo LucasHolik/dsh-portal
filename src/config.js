@@ -1,4 +1,5 @@
 import { isIP } from 'node:net'
+import { AllowRuleError, parseAllowRule } from './allowlist.js'
 
 /**
  * A configuration problem that names the field responsible.
@@ -26,6 +27,8 @@ export class ConfigError extends Error {
  * @property {string} address Concrete IPv4 or IPv6 literal to bind.
  * @property {number} port Port to bind, 1 through 65535.
  * @property {TlsConfig} [tls] When present, serve HTTPS instead of HTTP.
+ * @property {string[]} [allow] Source addresses and CIDRs allowed to reach
+ *   this listener. Omitted means every address.
  */
 
 /**
@@ -69,6 +72,7 @@ export function resolveConfig(raw) {
     const address = resolveAddress(entry.address, `${field}.address`)
     const port = resolvePort(entry.port, `${field}.port`)
     const tls = resolveTls(entry.tls, `${field}.tls`)
+    const allow = resolveAllow(entry.allow, `${field}.allow`)
 
     const key = `${address.key}:${port}`
     const first = seen.get(key)
@@ -83,6 +87,7 @@ export function resolveConfig(raw) {
     /** @type {ListenerConfig} */
     const listener = { address: address.value, port }
     if (tls !== undefined) listener.tls = tls
+    if (allow !== undefined) listener.allow = allow
     resolved.listeners.push(listener)
   })
 
@@ -195,6 +200,45 @@ function resolveTlsFile(value, field) {
     throw new ConfigError(field, `${field} must be a non-empty string`)
   }
   return value
+}
+
+/**
+ * Validate an optional allowlist. Each entry must be an IPv4 or IPv6 literal
+ * or CIDR; the parser in `src/allowlist.js` rejects hostnames, zone suffixes,
+ * non-strings and out-of-range prefixes. The entries are kept as configured so
+ * the status surface can show them, and an omitted field means every address
+ * is allowed.
+ *
+ * @param {unknown} value
+ * @param {string} field
+ * @returns {string[] | undefined}
+ * @throws {ConfigError} When the field is not a non-empty array or an entry is
+ *   invalid.
+ */
+function resolveAllow(value, field) {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) {
+    throw new ConfigError(
+      field,
+      `${field} must be an array of IPv4 or IPv6 addresses and CIDRs; omit it to allow every address`,
+    )
+  }
+  if (value.length === 0) {
+    throw new ConfigError(field, `${field} must not be empty; omit it to allow every address`)
+  }
+
+  return value.map((entry, index) => {
+    const entryField = `${field}[${index}]`
+    try {
+      parseAllowRule(entry)
+    } catch (error) {
+      if (error instanceof AllowRuleError) {
+        throw new ConfigError(entryField, `${entryField} ${error.message}`)
+      }
+      throw error
+    }
+    return entry
+  })
 }
 
 /**

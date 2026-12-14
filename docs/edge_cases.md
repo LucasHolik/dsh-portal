@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 2 is complete; entries marked for later phases remain open.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is complete: retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status panel are approved.
 
 ## Listener
 
@@ -10,7 +10,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener reports a clear error naming the address and port, and either retries with back-off or leaves the Host running without that listener.
 
-**Status**: not handled (planned for Phase 3).
+**Status**: handled by `retries a held port and reaches listening once it is released` and `backs off exponentially, caps the delay and resets after a success` in `test/listener.test.mjs`, and by `logs a retrying listener, keeps the Host up and recovers without a restart` in `test/index.test.mjs` (Phase 3, Part 1). The first failure still logs one warning and the listener retries indefinitely, capped at 30 s per D-011; a non-retryable error marks only that listener `failed` (`a non-retryable failure marks only that listener as failed`).
 
 ### E-002. The address does not exist yet, for example a tailnet address before Tailscale is up
 
@@ -18,7 +18,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener retries instead of failing the Host boot.
 
-**Status**: needs decision (D-004 covers defaults; retry policy is Phase 3).
+**Status**: handled by the same retry path for `EADDRNOTAVAIL`, `ENETDOWN` and `ENETUNREACH` (D-011; Phase 3, Part 1). The listener stays `retrying` at the 30 s cap until the address appears, and the status snapshot keeps the last error so the panel can show why it is down.
 
 ### E-003. The Host restarts and picks a different loopback port
 
@@ -26,7 +26,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the proxy discovers the new origin or refuses requests with a clear status instead of hanging.
 
-**Status**: not handled.
+**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only.
 
 ### E-004. A wildcard address is configured
 
@@ -59,6 +59,32 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: configuration is rejected with an error naming the field.
 
 **Status**: handled by `rejects a NUL byte in an IPv6 zone suffix` in `test/config.test.mjs` and `rejects a NUL byte in an IPv6 zone before registering an effect` in `test/index.test.mjs` (Phase 2, Part 3). The zone check refuses the NUL byte before any listener is registered, so activation fails with a `ConfigError` naming the address field.
+
+## Allowlist
+
+### E-024. A client outside the listener's allowlist connects
+
+**Situation**: a client reaches a listener whose `allow` list does not contain its source address, over HTTP or as a WebSocket upgrade.
+
+**Expected behaviour**: the client is refused without the proxy or the origin seeing the request, and no socket or handle is left behind.
+
+**Status**: handled by `enforces the allowlist on the HTTP path before the origin is contacted` in `test/proxy.test.mjs`, `answers a denied half-open upgrade with a raw 403 and closes the server side` in `test/upgrade.test.mjs`, the tracker cases in `test/denied-sockets.test.mjs` and the config cases in `test/config.test.mjs` (Phase 3, Part 2). A denied HTTP request gets a short `403`; a denied upgrade gets a raw `403` and the server closes its side. A peer that stays half-open cannot retain a server handle, because the socket is tracked and destroyed on disposal (`test/denied-sockets.test.mjs`).
+
+### E-025. A broad IPv6 rule meets an IPv4 client, or an IPv4-mapped client arrives
+
+**Situation**: a listener sets `allow: ["::/0"]`, or a client arrives as `::ffff:127.0.0.1`.
+
+**Expected behaviour**: rules are family-specific, so an IPv6 rule never admits an IPv4 client, and a mapped client is treated as its IPv4 address.
+
+**Status**: handled by `a broad IPv6 rule does not allow an IPv4 or mapped remote`, `a mapped remote address matches an IPv4 rule but no IPv6 rule` and `a mapped-space IPv6 rule does not match a normalised IPv4 remote` in `test/allowlist.test.mjs`, and by `an IPv6-only allowlist does not admit an IPv4 loopback client` in `test/proxy.test.mjs` (Phase 3, Part 2). An IPv4-mapped IPv6 entry whose prefix covers the mapped tail is normalised to IPv4; a shorter prefix stays an IPv6 rule and can never match a normalised IPv4 client.
+
+### E-026. The remote address is missing or a forwarding header is present
+
+**Situation**: the socket reports no remote address, or the client sends `X-Forwarded-For` or a similar header.
+
+**Expected behaviour**: a configured allowlist fails closed on a missing address, and a forwarding header is never trusted.
+
+**Status**: handled by `denies a missing or malformed remote address when a list is configured` in `test/allowlist.test.mjs` (Phase 3, Part 2). The guard in `src/index.js` reads only `socket.remoteAddress`; no header is consulted, which the code makes plain and no test needs to prove.
 
 ## Authentication
 
@@ -102,7 +128,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no origin handshake is completed after the abort and no socket is left open.
 
-**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4).
+**Status**: handled by `never dials the origin when the client half-closes while the session is pending`, `releases the origin socket when the client aborts during the dial`, `does not leave a client reset after a dial failure unhandled` and `tears both sockets down when the client resets the connection` in `test/upgrade.test.mjs` (Phase 1, Part 4). A denied upgrade follows the same rule: it is answered with a raw `403`, the server closes its side, and a half-open peer's socket is tracked and destroyed on disposal (Phase 3, Part 2).
 
 ### E-010. Server-sent events are buffered by the proxy
 
@@ -126,7 +152,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
 
-**Status**: not handled.
+**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
 
 ### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
 
@@ -160,6 +186,56 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by design: the proxy rebuilds the target from the `new URL` pathname and query, so the dial target is fixed, dot segments are normalised and `OPTIONS *` becomes `/*`. Not separately tested.
 
+## Status panel
+
+### E-027. The Settings tab is visited and then hidden
+
+**Situation**: the user opens Portal listeners, then switches to another Built-in plugins tab. The section keeps a visited tab mounted while hidden.
+
+**Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
+
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+
+### E-028. A status read hangs
+
+**Situation**: the Host route does not answer, or answers after the panel has moved on.
+
+**Expected behaviour**: a hung read is abandoned, a late result is discarded, and another read is never overlapped.
+
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3). Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; unmount aborts the read.
+
+### E-029. A refresh fails after a good reading
+
+**Situation**: a poll or Refresh rejects, returns a `404` or returns malformed JSON after the panel already holds a snapshot.
+
+**Expected behaviour**: the last good snapshot stays visible with a stale note and its time, not the "not active" copy, and nothing is announced as an error.
+
+**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy.
+
+### E-030. The slot injects no `t` function
+
+**Situation**: the registration's locale seat is absent in a changed client shell.
+
+**Expected behaviour**: the panel does not throw and blank the slot entry.
+
+**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3). The registration still declares the `locale` namespace; the fallback only prevents a crash.
+
+### E-031. The active locale formats a time without a colon or with a day period
+
+**Situation**: the client locale renders `14.04` (Finnish) or `14:04 น.` (Thai), or uses non-Latin digits such as `١٤:٠٤`.
+
+**Expected behaviour**: the panel shows the correct locale time, and the test suite does not depend on the agent's own locale.
+
+**Status**: handled by the exact frozen-clock assertions in `test/client.test.mjs` (Phase 3, Part 3), which compute the expected line with the same `Intl` call as the panel and pass under default, `th_TH`, `fi_FI` and `ar_EG`. Mutation checks reject `Updated undefined`, an empty time, a one-minute shift, a 12-hour format, a changed separator and a stripped Thai suffix.
+
+### E-032. A listener recovers but keeps its last error
+
+**Situation**: a listener retried, reached `listening`, and its snapshot still carries the earlier failure.
+
+**Expected behaviour**: the panel labels the error as recovered and does not paint it red as if the listener were still failing.
+
+**Status**: handled by `shows a recovered listener with a neutral treatment and errors red only while failing` in `test/client.test.mjs` (Phase 3, Part 3). Red is reserved for `retrying` and `failed`.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
@@ -184,7 +260,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the listener keeps serving the material it read once at activation; a restart is required to pick up new material.
 
-**Status**: handled by `serves the activated certificate after the files are rotated and removed` in `test/tls.test.mjs` (Phase 1, Part 5). The test compares the peer certificate fingerprint after each step and would fail if the listener re-read the files.
+**Status**: handled by `serves the activated certificate after the files are rotated and removed` and `reads TLS material once at activation and reuses it across a retry` in `test/tls.test.mjs` (Phase 1, Part 5; Phase 3, Part 1). The tests compare the peer certificate fingerprint after each step and would fail if the listener re-read the files.
 
 ### E-014. Tailscale is running but `serve` is not configured
 
@@ -192,4 +268,4 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
 
-**Status**: not handled (Phase 3).
+**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README explains the symptom.

@@ -1,18 +1,5 @@
-# Phase 3 plan: hardening
+# Phase 4 plan: release
 
-## Phase 2 follow-up (approved)
+Not planned yet. Phase 3 (hardening) is complete and recorded in [completed_plan.md](completed_plan.md); the phase branch awaits merge. Plan Phase 4 from [rough_plan.md](rough_plan.md) at the start of the next session: publish the package, add continuous integration, document a compatibility matrix against DSH releases and write the security guidance in full, including tailnet ACL examples.
 
-The user approved on 2026-12-12 changing `let payload` to `const payload` in `test/e2e.test.mjs` to clear the one documented `useConst` warning. This is a test-only lint cleanup with no behaviour change. Status: done.
-
-Phase 3 is not planned yet. The next session breaks the Phase 3 scope in [rough_plan.md](rough_plan.md) into parts after comparing it with [ARCHITECTURE.md](../ARCHITECTURE.md) and the open items in [decisions.md](decisions.md), [bugs.md](bugs.md) and [edge_cases.md](edge_cases.md).
-
-Scope to break down, from [rough_plan.md](rough_plan.md):
-
-- Bind failures retry with back-off instead of breaking the Host boot (E-001, E-002).
-- A status surface reports listener state (E-003, E-014).
-- An optional source-address allowlist for listeners that face the network directly.
-- A compatibility probe that degrades instead of crashing when the Host contract changes, including the activation probe required by D-007 (E-017).
-
-Open items to review while planning: E-012 (a listener that points at the proxy itself) and E-019 (a client abort during the cookie bootstrap or `401` refresh).
-
-Status values: `todo`, `in progress`, `done`.
+Carried forward: the panel's rendered appearance is still unverified without browser control, E-003 (a Host origin that changes while the plugin is active) and E-014 (a loopback listener with no `tailscale serve` front) are reported but not repaired, E-017 (an untrusted HTTPS origin) and E-019 (a client abort during the cookie bootstrap) remain open, and no bug is open. See [edge_cases.md](edge_cases.md) and [bugs.md](bugs.md).

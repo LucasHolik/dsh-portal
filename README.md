@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 2 (packaging and installation) complete.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Phase 3 (hardening) is next. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 3 (hardening) complete, awaiting merge.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. A listener that cannot bind now retries with exponential back-off instead of failing for the life of the process, the plugin rejects a listener that would proxy to itself, and it probes the Host contract at activation. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Each listener can now restrict the clients that reach it by source address, and a read-only status panel in the existing GUI shows each listener's state, last error and configured allowlist. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -10,6 +10,10 @@ Open the DeepSeek Harness Web GUI that is already running on your computer from 
 - Optionally terminates TLS itself from a certificate and key file, so the URL can be `https://` and the browser treats it as a normal secure origin. The pair is read once at activation, so a rotation needs a Host reload.
 - Authenticates on your behalf: it exchanges the process launch token for the owner cookie once and injects that cookie on forwarded requests, so a bookmarked URL keeps working with no token in the address bar.
 - Passes everything through unchanged, including the RPC channel, event streams, file attachments and WebSocket upgrades, because it proxies the live server rather than reimplementing it.
+- Retries a listener that cannot bind yet, for example a tailnet address that Tailscale has not brought up, with indefinite exponential back-off from 1 s to a 30 s cap, and keeps the Host running when a listener fails for good, so a bind failure no longer needs a Host restart.
+- Checks the Host contract at activation, so a changed DSH release fails with a message naming the missing service and the tested DSH range instead of an obscure error, and refuses a listener that would target the Host origin itself.
+- Optionally restricts each listener to a set of IPv4 or IPv6 addresses and CIDRs, so one listener can serve a single phone while another serves the tailnet range.
+- Shows a read-only status panel in the existing GUI, under Settings, Built-in plugins, Portal listeners, with each listener's state, its last error and the clients it allows. It reads a token-free route on the same origin and never edits anything.
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
@@ -48,12 +52,31 @@ The bundle inserts one row, `dsh-portal`, with `listeners: []`. It therefore sta
         port: 3088
       - address: "100.64.0.5"
         port: 4443
+        allow:
+          - "100.64.0.0/10" # the tailnet range
+          - "100.101.102.103" # or one device
         tls:
           certFile: "/path/to/cert.pem"
           keyFile: "/path/to/key.pem"
 ```
 
 A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
+
+### Restricting clients by source address
+
+Each listener has its own optional `allow` array. Every entry is an IPv4 or IPv6 literal, or a CIDR in one of those families. A literal such as `100.101.102.103` allows one device; a CIDR such as `100.64.0.0/10` allows the tailnet range. Omitting `allow` allows every address. An empty array, a hostname, an IPv6 zone suffix or a prefix outside the family's range is a configuration error, so a listener cannot be left silently open by a typo.
+
+Rules are kept strictly per family. An IPv4 rule matches IPv4 clients only, and an IPv6 rule matches IPv6 clients only, so a broad rule such as `::/0` does not open a listener to IPv4 clients. An IPv4-mapped IPv6 client is compared as its IPv4 address, so allow it with an IPv4 rule. An IPv4-mapped IPv6 entry whose prefix is at least /96 is normalised to its IPv4 address; a shorter prefix stays an IPv6 rule because it also covers ordinary IPv6 space.
+
+The check uses the socket's remote address only. A forwarding header such as `X-Forwarded-For` is never trusted. A client outside the list receives a short `403` and its request never reaches the proxy or the Host. A denied WebSocket upgrade receives a raw `403` and the connection closes. The check fails closed: a listener with `allow` denies a connection whose remote address is missing.
+
+The listener remains the security boundary. An allowlist narrows who can reach it, but it does not replace tailnet ACLs or the private network, and every client that gets through still holds owner-level access. Behind `tailscale serve`, the plugin sees every client as `127.0.0.1`, so an allowlist cannot distinguish devices there; use tailnet ACLs in that setup, or listen on the tailnet address directly.
+
+### Status panel
+
+Open Settings, then Built-in plugins, then the Portal listeners tab. It lists every configured listener with its address and port, its state (`starting`, `listening`, `retrying`, `failed` or `closed`), its last error and the addresses it allows, reading `All addresses` when the listener has no `allow` list. A listener that is `listening` again after a failure keeps its last error, labelled as recovered, so the history is visible without implying it is still broken.
+
+The panel is read-only and shows listener state only. Editing stays in the profile's `cordis.patch.yml`, and a configuration change needs a Host reload. It reads a token-free status route on the same origin every five seconds while visible, pauses while the tab is hidden, keeps the last good reading with a stale note when a refresh fails, and never sends a token or cookie to the page. The structured log lines remain the fallback when no browser is open.
 
 For development or a manual install, insert a row that loads `src/index.js` directly. Use this instead of the bundle install, not alongside it. A relative path in an inserted row is anchored beside the patch file that contains it, so this example expects the checkout at `$DSH_HOME/profiles/<profile>/plugins/dsh-portal`; use an absolute path instead if it lives elsewhere:
 
@@ -77,9 +100,9 @@ For a phone, the two usual setups are:
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).
-- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007), and the activation compatibility probe is still Phase 3.
-- A listener that cannot bind logs a warning and leaves the Host running; it does not retry with back-off. A tailnet address that is not up yet therefore needs a Host restart (Phase 3, E-001 and E-002).
-- There is no status surface and no source-address allowlist yet (Phase 3).
+- `engines.dsh` is a narrow tested range, `>=0.2.2-rc.5 <0.3.0` (D-007). The activation probe gives a named error when a service is missing or changed, but it cannot repair a changed contract.
+- A listener that cannot bind retries indefinitely at up to 30 s intervals, so a permanently held port or a missing address stays `retrying`; the panel shows that state and the last error while the logs remain the fallback (E-001 and E-002).
+- The panel reports listener state only. It cannot tell a healthy loopback listener with no `tailscale serve` front from a reachable one, and it cannot report a Host origin that changed while the plugin is active (E-003 and E-014). Its rendered appearance was not checked in a browser by the agent that built it.
 - A Host origin that itself serves HTTPS with a certificate Node does not trust is not supported (E-017); the proxy expects the default plain-HTTP loopback origin.
 - The type check is still a documented placeholder (D-001); the lint, format and test gates run, and Biome is a development dependency only.
 - The plugin manager card was checked through its installed title, description, detail document and icon resources, not in a browser, so its rendered appearance is unverified.
