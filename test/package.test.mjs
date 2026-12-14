@@ -17,6 +17,9 @@ const icon = readFileSync(iconUrl, 'utf8')
 const detailUrl = new URL('../docs/DETAIL.md', import.meta.url)
 const detail = readFileSync(detailUrl, 'utf8')
 
+const readmeUrl = new URL('../README.md', import.meta.url)
+const readme = readFileSync(readmeUrl, 'utf8')
+
 const previewUrl = new URL('preview.svg', detailUrl)
 const preview = readFileSync(previewUrl, 'utf8')
 
@@ -57,7 +60,7 @@ function assertPlausibleSvg(svg, { width, height, maxBytes, label }) {
 }
 
 test('declares the bundle manifest and the exact DSH engine range', () => {
-  assert.equal(manifest.name, 'dsh-portal')
+  assert.equal(manifest.name, '@lucasholik/dsh-portal')
   assert.equal(manifest.version, '0.1.0')
   assert.equal(manifest.type, 'module')
   assert.equal(manifest.license, 'MIT')
@@ -68,6 +71,34 @@ test('declares the bundle manifest and the exact DSH engine range', () => {
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.deepEqual(manifest.dependencies ?? {}, {})
   assert.deepEqual(manifest.devDependencies, { '@biomejs/biome': '2.6.10' })
+})
+
+test('agrees on the scoped name across the manifest, patch, README and detail page', () => {
+  assert.equal(manifest.name, '@lucasholik/dsh-portal')
+  assert.deepEqual(manifest.publishConfig, { access: 'public' })
+  assert.equal(manifest.homepage, 'https://github.com/LucasHolik/dsh-portal#readme')
+  assert.deepEqual(manifest.bugs, { url: 'https://github.com/LucasHolik/dsh-portal/issues' })
+  assert.ok(Array.isArray(manifest.keywords), 'keywords is not an array')
+  assert.ok(manifest.keywords.includes('dsh-plugin'), 'keywords does not name the plugin')
+
+  assert.ok(patch.includes('- id: dsh-portal'), 'the patch row id is not dsh-portal')
+  assert.ok(
+    patch.includes(`name: "${manifest.name}"`),
+    'the patch does not name the scoped package',
+  )
+
+  const installCommand = `dsh plugin --profile desktop add ${manifest.name}`
+  assert.ok(readme.includes(installCommand), `the README does not document: ${installCommand}`)
+  assert.ok(
+    readme.split(`add ${manifest.name}`).length - 1 >= 3,
+    'not every README install example uses the scoped spec',
+  )
+  assert.doesNotMatch(
+    readme,
+    /add \/path\/to\/dsh-portal/,
+    'the README still has the old checkout install',
+  )
+  assert.ok(detail.includes(installCommand), `the detail page does not document: ${installCommand}`)
 })
 
 test('exports the runtime entry, locale, icon, patch and manifest', () => {
@@ -113,7 +144,7 @@ test('inserts exactly one listener-less row and no top-level override', () => {
     'the patch inserts more than one row',
   )
   assert.match(patch, /^\s*-\s+id:\s*dsh-portal\s*$/m)
-  assert.match(patch, /^\s*name:\s*dsh-portal\s*$/m)
+  assert.match(patch, /^\s*name:\s*["']?@lucasholik\/dsh-portal["']?\s*$/m)
   assert.match(patch, /^\s*config:\s*$/m)
   assert.match(patch, /^\s+listeners:\s*\[\]\s*$/m)
   assert.match(patch, /config:\s*\n\s+listeners:\s*\[\]/, 'config does not contain only listeners')
@@ -121,7 +152,7 @@ test('inserts exactly one listener-less row and no top-level override', () => {
   const expected = [
     '- insert:',
     '    - id: dsh-portal',
-    '      name: dsh-portal',
+    '      name: "@lucasholik/dsh-portal"',
     '      config:',
     '        listeners: []',
   ].join('\n')

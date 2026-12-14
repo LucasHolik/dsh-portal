@@ -1,9 +1,27 @@
 {
-  "name": "dsh-portal",
+  "name": "@lucasholik/dsh-portal",
   "version": "0.1.0",
   "description": "Open your running DeepSeek Harness Web GUI from your phone or another machine: a tokenless loopback proxy plugin with optional native TLS.",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "web-gui",
+    "proxy",
+    "tailscale",
+    "tls"
+  ],
+  "homepage": "https://github.com/LucasHolik/dsh-portal#readme",
+  "bugs": {
+    "url": "https://github.com/LucasHolik/dsh-portal/issues"
+  },
   "type": "module",
   "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "author": "Lucas Holik",
   "repository": {

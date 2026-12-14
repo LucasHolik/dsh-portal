@@ -8,7 +8,7 @@ A listener can also terminate TLS itself from a certificate and key file, so the
 
 ## Usage
 
-Install the bundle with `dsh plugin --profile desktop add /path/to/dsh-portal`, then configure at least one listener by overriding the inserted `dsh-portal` row by id in the profile's `cordis.patch.yml`. The plugin manager shows the installed bundle and its detail page. The override replaces the whole `config`, so restate every listener you need.
+Install the bundle with `dsh plugin --profile desktop add @lucasholik/dsh-portal`, then configure at least one listener by overriding the inserted `dsh-portal` row by id in the profile's `cordis.patch.yml`. The plugin manager shows the installed bundle and its detail page. The override replaces the whole `config`, so restate every listener you need.
 
 Each listener binds one concrete IPv4 or IPv6 address on a port, with an optional `tls` object holding `certFile` and `keyFile`. Keep a loopback listener behind `tailscale serve`, or bind a tailnet or LAN address directly. The manual `insert:` row in the profile patch remains available for development and does not appear in the plugin manager.
 

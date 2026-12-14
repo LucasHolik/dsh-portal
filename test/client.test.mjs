@@ -565,12 +565,12 @@ function clickRefresh(tree) {
   button.props.onClick()
 }
 
-test('registers the dsh-portal tab and locale, and disposes them cleanly', async () => {
+test('registers the @lucasholik/dsh-portal module and its tab and locale, and disposes them cleanly', async () => {
   const definitions = await loadClient()
   assert.equal(definitions.length, 1, 'the script should register exactly one module')
 
   const definition = definitions[0]
-  assert.equal(definition.id, 'dsh-portal', 'the module id must equal the package name')
+  assert.equal(definition.id, '@lucasholik/dsh-portal', 'the module id must equal the package name')
 
   /** @type {string[]} */
   const requested = []

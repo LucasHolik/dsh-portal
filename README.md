@@ -19,30 +19,30 @@ It is not a second harness and it does not start one. It fronts the GUI that is 
 
 ## Installing and configuring
 
-The plugin is a DSH bundle. Install it from the checkout with `dsh plugin`, naming the profile you boot:
+The plugin is a DSH bundle, published as `@lucasholik/dsh-portal`. Install it from the registry with `dsh plugin`, naming the profile you boot:
 
 ```sh
-dsh plugin --profile desktop add /path/to/dsh-portal
+dsh plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
-Use another profile name if you boot a different one. The install links the checkout into the profile, adds `dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<profile>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
+Use another profile name if you boot a different one. The install downloads the package into the profile, adds `@lucasholik/dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<profile>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon. To install without the registry, pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile desktop add /path/to/lucasholik-dsh-portal-0.1.0.tgz`.
 
 If `dsh` is not on `PATH`, call the executable by its full path. On macOS the desktop app bundles it at:
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add /path/to/dsh-portal
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
 You can also link it once and keep using `dsh`:
 
 ```sh
 sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh
-dsh plugin --profile desktop add /path/to/dsh-portal
+dsh plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
 On Windows or Linux, use the full path to the installed `dsh` executable instead, or add its directory to `PATH`.
 
-The bundle inserts one row, `dsh-portal`, with `listeners: []`. It therefore starts nothing until you configure a listener (D-004). Override that row by id in the profile's own patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
+The bundle inserts one row with id `dsh-portal` (the package name is scoped, but the row id is unchanged), with `listeners: []`. It therefore starts nothing until you configure a listener (D-004). Override that row by id in the profile's own patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
 
 ```yaml
 - id: dsh-portal
