@@ -1,6 +1,6 @@
 # Phase 4 plan: release
 
-Phase 4 is complete and recorded in [completed_plan.md](completed_plan.md). All six parts are approved and committed on `phase-4-release`; the pull request to `main` is open for the owner's review and merge. No agent may merge it.
+Phase 4 is complete and recorded in [completed_plan.md](completed_plan.md). All six parts are approved and committed on `phase-4-release`; pull request #6 (https://github.com/LucasHolik/dsh-portal/pull/6) is open for the owner's review and merge. No agent may merge it.
 
 The first public release of `@lucasholik/dsh-portal` is the owner's manual step: after the pull request merges, run the helper from [RELEASING.md](RELEASING.md) on `main` and publish with `npm publish --access public`. The real-Host `e2e.yml` workflow can only be dispatched from `main` after the merge (E-039); dispatch it once and record the run in [completed_plan.md](completed_plan.md).
 
