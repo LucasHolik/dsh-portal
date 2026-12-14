@@ -145,6 +145,8 @@ On Windows use `user-scripts\release.bat 0.2.0`. A single leading `v` is accepte
 
 A client that can reach a listener is the owner: it can run commands, read files and change settings. The listener is therefore the security boundary. Keep it on loopback behind a private proxy or VPN, restrict it with tailnet ACLs, and do not publish it to the internet.
 
+Read [docs/SECURITY.md](docs/SECURITY.md) before you expose a listener. It covers the threat model, the recommended loopback plus `tailscale serve` and direct tailnet setups, the known failure modes, incident response and per-platform walkthroughs for macOS, Windows and Linux. A least-privilege Tailscale policy sample is in [docs/tailscale-acl.example.json](docs/tailscale-acl.example.json).
+
 ## Verifying against a real DSH web Host
 
 `test/e2e.test.mjs` is an opt-in end-to-end check. It proves that the GUI index loads through a proxy listener, that a session can be opened over the unary RPC channel, and that the WebSocket mux and its event stream stay connected. It uses Node built-ins only, so it needs no browser, no extra package and no internet access. It does need loopback networking: it binds a listener on `127.0.0.1`, makes HTTP requests to the real Host and opens a raw WebSocket mux to it.

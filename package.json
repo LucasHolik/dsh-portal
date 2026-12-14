@@ -42,6 +42,8 @@
     "locale/*.json",
     "docs/DETAIL.md",
     "docs/preview.svg",
+    "docs/SECURITY.md",
+    "docs/tailscale-acl.example.json",
     "icon.svg"
   ],
   "engines": {

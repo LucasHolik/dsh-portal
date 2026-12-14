@@ -1,0 +1,15 @@
+{
+  "groups": {
+    "group:operators": ["operator@example.com"]
+  },
+  "tagOwners": {
+    "tag:dsh-portal": ["group:operators"]
+  },
+  "grants": [
+    {
+      "src": ["group:operators"],
+      "dst": ["tag:dsh-portal"],
+      "ip": ["tcp:443", "tcp:4443"]
+    }
+  ]
+}

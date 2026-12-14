@@ -26,7 +26,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the proxy discovers the new origin or refuses requests with a clear status instead of hanging.
 
-**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only.
+**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only. `docs/SECURITY.md` documents the `502`/`503` symptom and the Host-restart remedy.
 
 ### E-004. A wildcard address is configured
 
@@ -160,7 +160,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin should reach the origin or report a clear incompatibility. Today the cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`.
 
-**Status**: not handled. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3.
+**Status**: not handled. The Phase 1 cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3. `docs/SECURITY.md` documents the `502`/`503` symptoms and the unsupported-origin guidance.
 
 ### E-018. The de facto `Proxy-Connection` header arrives from the client
 
@@ -176,7 +176,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no origin request is made after the abort.
 
-**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner.
+**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner. `docs/SECURITY.md` explains that this path is not an access or session boundary.
 
 ### E-020. The client sends dot segments, backslashes or `OPTIONS *`
 
@@ -328,7 +328,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
 
-**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README explains the symptom.
+**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README and `docs/SECURITY.md` explain the symptom and the `tailscale serve status` and ACL checks.
 
 ## Release
 
