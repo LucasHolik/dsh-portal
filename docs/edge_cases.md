@@ -244,7 +244,15 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the workflow contract test fails, so a gate cannot be neutered by a small edit.
 
-**Status**: not handled. `test/workflow.test.mjs` asserts the job and step contract, including the exact `run` commands, but it ignores other step keys. The reviewer confirmed that `if: false` and `continue-on-error: true` mutations survive while all 14 contract mutations are caught. Recorded for a follow-up test hardening rather than repaired in Part 2.
+**Status**: handled by `keeps every job and step from softening or redirecting a gate` in `test/workflow.test.mjs` (Phase 4, Part 2 fix), which rejects `if`, `continue-on-error` and `working-directory` at job and step level; adding `continue-on-error: true` to a step fails that test. Residual gaps: the parser requires the colon immediately after the key, so `if : false` or `"if": false` is not caught, and a later, more specific `.gitattributes` rule could override the LF pin while the LF test still passes. Both are recorded rather than repaired; the workflow and attribute files are short and reviewed.
+
+### E-034. A Windows checkout materialises CRLF and exact-text assertions fail
+
+**Situation**: the Windows runner checks out the repository with `core.autocrlf=true`, so `cordis.patch.yml`, the Markdown and the JavaScript arrive with CRLF. `test/package.test.mjs` compares an exact LF patch block and matches a detail image line ending in `\r`.
+
+**Expected behaviour**: every platform checks out the text files with LF, so the same assertions pass without changing the merged tests.
+
+**Status**: handled by the repository `.gitattributes` (Phase 4, Part 2 fix): `* text=auto eol=lf` pins LF for every text file and `*.bat text eol=crlf` keeps the Windows batch scripts native, applied on checkout. `pins LF for the repository and CRLF for the batch scripts` in `test/workflow.test.mjs` guards the rules and their order. The first Windows CI run failed before the fix; the next run is the proof.
 
 ## Operations
 

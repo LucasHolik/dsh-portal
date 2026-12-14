@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const workflowUrl = new URL('../.github/workflows/ci.yml', import.meta.url)
 const source = readFileSync(workflowUrl, 'utf8').replace(/\r\n?/g, '\n')
 const lines = source.split('\n')
+
+const attributesUrl = new URL('../.gitattributes', import.meta.url)
 
 const TEST_COMBINATIONS = [
   { os: 'ubuntu-latest', node: '24' },
@@ -142,6 +144,21 @@ function stepValues(steps, property) {
       .filter((line) => line.startsWith(`${property}:`))
       .map((line) => line.slice(property.length + 1).trim()),
   )
+}
+
+/**
+ * Return the key of every `key: value` line in one step. The lines are already
+ * trimmed and indentation-free, so a nested `with:` input would be reported
+ * too; none exist in the current workflow.
+ *
+ * @param {string[]} step
+ * @returns {string[]}
+ */
+function stepKeys(step) {
+  return step.flatMap((line) => {
+    const match = /^([A-Za-z0-9_-]+):/.exec(line)
+    return match ? [match[1]] : []
+  })
 }
 
 /**
@@ -296,4 +313,37 @@ test('installs no runtime dependency and runs no DSH, browser or tailnet step', 
   assert.doesNotMatch(source, /\bnpx\b/, 'the workflow runs npx')
   assert.doesNotMatch(source, /\bnpm (?:install|i|add)\b/, 'the workflow installs with npm install')
   assert.doesNotMatch(source, /\bdsh\b/i, 'the workflow references DSH')
+})
+
+test('keeps every job and step from softening or redirecting a gate', () => {
+  const forbidden = ['continue-on-error', 'if', 'working-directory']
+
+  for (const name of jobNames()) {
+    const block = jobBlock(name)
+    const jobKeys = entriesAt(block, 4).map((entry) => entry.key)
+    const steps = jobSteps(block)
+
+    for (const key of forbidden) {
+      assert.ok(!jobKeys.includes(key), `job ${name} sets ${key}`)
+      for (const step of steps) {
+        assert.ok(!stepKeys(step).includes(key), `a step in job ${name} sets ${key}`)
+      }
+    }
+  }
+})
+
+test('pins LF for the repository and CRLF for the batch scripts', () => {
+  assert.ok(existsSync(attributesUrl), '.gitattributes is missing')
+
+  const rules = readFileSync(attributesUrl, 'utf8')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+
+  const lfRule = rules.indexOf('* text=auto eol=lf')
+  const batchRule = rules.indexOf('*.bat text eol=crlf')
+  assert.notEqual(lfRule, -1, 'the repository is not pinned to LF')
+  assert.notEqual(batchRule, -1, 'the batch scripts are not pinned to CRLF')
+  assert.ok(batchRule > lfRule, 'the batch override must follow the catch-all rule')
 })
