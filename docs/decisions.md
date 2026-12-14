@@ -2,7 +2,104 @@
 
 ## Open
 
-None. Every decision needed for Phase 3 is closed below.
+Phase 4 planning needs the decisions below. Each has a recommended option; none is decided until the user chooses.
+
+### D-014. Where should the package be published?
+
+**Question**: which registry and package name should Phase 4 publish under?
+
+**Context**: the npm name `dsh-portal` is already taken by a third party (a reserved `0.0.1` portal toolkit), so the current manifest name cannot be published as it stands. npm publishing also needs the user's own npm credentials and 2FA; an agent must not handle them. DSH installs a bundle with `dsh plugin add <spec>`, which forwards to pnpm, so a git or tarball spec may be an alternative to a registry.
+
+**Options**:
+
+- A. npm under a scope the user owns, for example `@lucasholik/dsh-portal`: keeps the project name, needs an npm scope and login, and changes the install command in the README.
+- B. npm under a free unscoped name, for example `dsh-portal-plugin`: no scope needed, but the obvious name is lost and the manifest, README and repository name drift apart.
+- C. GitHub Releases or a git spec, no npm: no registry account or token, but installs need git access and lose registry metadata and version resolution.
+- D. Checkout install only: no publishing work in Phase 4, which then covers CI, the compatibility matrix and security guidance only.
+
+**Recommendation**: A, then publish from the user's own machine (or a protected CI job they authorise) and keep the repository name `dsh-portal`.
+
+**Status**: open, awaiting the user.
+
+### D-015. Which continuous integration provider and matrix?
+
+**Question**: where and on which platforms should the gates run?
+
+**Context**: the target platforms are macOS, Windows and Linux, and the default suite is fast and dependency-free. No CI exists today and there is no `.github/` directory.
+
+**Options**:
+
+- A. GitHub Actions with Ubuntu on Node 24 and 26, plus Windows and macOS on Node 26, running test, lint, format check and typecheck: broad platform coverage, five jobs.
+- B. GitHub Actions on Ubuntu only, Node 24 and 26: cheapest and fastest, but no CI evidence for the two other target platforms.
+- C. No CI: keep the local gates, no hosted runs.
+
+**Recommendation**: A.
+
+**Status**: open, awaiting the user.
+
+### D-016. How is a release cut?
+
+**Question**: what is the release process for a version?
+
+**Context**: the package is plain ESM with no build step. Publishing needs credentials. The repository has no release tooling.
+
+**Options**:
+
+- A. Manual: bump the version, commit, tag `vX.Y.Z`, push the tag, create a GitHub Release with notes, publish from the maintainer's machine; a `user-scripts/` helper documents the steps. No dependency.
+- B. Automated on tag with a GitHub Actions publish job using an npm token stored as a repository secret: repeatable, but adds secret handling that the user must own.
+- C. changesets or release-please: pull-request driven versioning and notes, at the cost of a development dependency or a GitHub app.
+
+**Recommendation**: A for the first release, with B as a later option once the manual flow is proven.
+
+**Status**: open, awaiting the user.
+
+### D-017. How wide is the DSH compatibility matrix?
+
+**Question**: which DSH releases should Phase 4 test and declare?
+
+**Context**: `engines.dsh` is `>=0.2.2-rc.5 <0.3.0`, the only tested release is 0.2.2-rc.5, and D-007 says to widen the range only after testing a newer release. The Host contract is probed at activation but cannot be repaired.
+
+**Options**:
+
+- A. Keep the narrow range and document 0.2.2-rc.5 as the tested release: no new work, no new evidence.
+- B. Add a CI job that installs the latest 0.2.x DSH from npm, runs the default suite and a Host smoke test, and widen `engines.dsh` only after it passes.
+- C. Also track DSH pre-releases and widen continuously: most current, most churn and flakiness.
+
+**Recommendation**: B, with the matrix recorded in the README and `docs/completed_plan.md` per tested release.
+
+**Status**: open, awaiting the user.
+
+### D-018. Should the real-Host end-to-end check run in CI?
+
+**Question**: should the opt-in `test/e2e.test.mjs` run in a hosted job, or stay local?
+
+**Context**: the check needs a running DSH Host, a disposable `DSH_HOME` and a launch token created in the job. It proves the GUI, RPC and event mux paths but adds a DSH install and a token to CI.
+
+**Options**:
+
+- A. Keep it local-only; CI runs the default suite: fastest and no token handling.
+- B. Run it in a separate GitHub Actions workflow that installs DSH, boots a disposable Host and passes a job-local token to the test: strongest evidence, more moving parts and network dependence.
+- C. Run it on a schedule or manual dispatch only, not on every pull request.
+
+**Recommendation**: C for now, with B once the workflow is proven.
+
+**Status**: open, awaiting the user.
+
+### D-019. How much security guidance, and in what form?
+
+**Question**: what should the security documentation cover and where should it live?
+
+**Context**: the listener is the security boundary and a client that reaches it holds owner-level access. The README already has a short section; the rough plan asks for the guidance in full, including tailnet ACL examples.
+
+**Options**:
+
+- A. Extend the README only: one place for users, but it grows long and mixes installation with policy.
+- B. Add `docs/SECURITY.md` with a threat model, tailnet ACL examples, the `tailscale serve` caveat, TLS guidance and Windows firewall and LAN notes, and link it from the README.
+- C. B plus a sample ACL JSON file and per-platform walkthroughs: most complete, more to maintain.
+
+**Recommendation**: C.
+
+**Status**: open, awaiting the user.
 
 ## Closed
 
