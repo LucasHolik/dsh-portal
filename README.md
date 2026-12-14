@@ -109,6 +109,28 @@ The declared range is `engines.dsh: >=0.2.2-rc.5 <0.3.0`. Two jobs keep the matr
 
 The plugin does not work on `0.2.3-alpha.4`; supporting it needs a new decision and a new Host seam.
 
+## Versioning and releases
+
+The package is published on npm as `@lucasholik/dsh-portal`, and its version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch.
+
+The package is still `0.x`, so the usual semver promises are reduced on purpose:
+
+- A patch release, for example `0.2.1`, fixes a bug, a documentation error or a packaging mistake without changing the configuration shape, the listener behaviour or the declared DSH range.
+- A minor release, for example `0.2.0` or `0.3.0`, may change behaviour or the configuration shape. Under `0.x`, a breaking change is a minor release, not a major one.
+- A major release, `1.0.0` and later, is reserved for the point where the plugin interface and the declared DSH contract are stable enough to promise compatibility across releases.
+
+`engines.dsh` moves with the code, not with the package version. A release that widens or narrows the tested range is at least a minor release, and the compatibility evidence in the table above must exist before the range changes. The range stays a narrow tested range (D-007 and D-020).
+
+The release helper checks `main`, a clean tree and the gates, updates `package.json` and `package-lock.json` together, commits `Release X.Y.Z`, creates the annotated tag `vX.Y.Z`, pushes the branch and the tag, and stops before publishing. Run it from the repository root:
+
+```sh
+user-scripts/release.sh 0.2.0
+```
+
+On Windows use `user-scripts\release.bat 0.2.0`. A single leading `v` is accepted. Publishing is a deliberate manual step with your own npm login and 2FA, so the helper prints the exact `npm publish --access public` command and never runs it. The full checklist, the verification steps and the rollback and deprecation path are in [docs/RELEASING.md](docs/RELEASING.md).
+
+`dsh plugin add` installs through pnpm, so pnpm must be available on the machine that runs the install; the release helper itself does not use pnpm.
+
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).

@@ -329,3 +329,13 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
 
 **Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README explains the symptom.
+
+## Release
+
+### E-040. A release rerun meets an unusual tag state
+
+**Situation**: a rerun of an already-cut release finds that `vX.Y.Z` exists only on `origin` alongside later local commits, or that a local tag with that name points at a non-commit object.
+
+**Expected behaviour**: the helper recognises the already-cut release, creates no second commit or tag, never force-pushes or moves a pushed tag, and refuses a tag that does not name the release commit.
+
+**Status**: partly handled by `user-scripts/release.mjs` (Phase 4, Part 4). A remote-only tag is fetched and verified, and the helper refuses a tag whose commit subject is not `Release X.Y.Z` or whose commit is not an ancestor of `HEAD`; a rerun after later commits reports the release and deliberately leaves those commits unpushed. A local tag on a non-commit object is not caught by the taken-tag check, because `rev-parse tag^{commit}` fails and the helper treats it as absent; the run then stops when tag creation fails, after the version commit. The operator inspects the tag and recovers by hand. Recorded from the Part 4 review; no path rewrites history and none force-pushes.
