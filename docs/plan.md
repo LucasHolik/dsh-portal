@@ -29,8 +29,10 @@ Status values: `todo`, `in progress`, `done`.
 - **Tests**: a new `test/workflow.test.mjs` asserts the workflow triggers, the four test jobs and their runner and Node versions, the lint and format gates, the read-only permissions and the absence of `pull_request_target` and of secrets in the CI workflow. The real proof is the first green run on the branch, recorded in `docs/completed_plan.md`.
 - **Acceptance criteria**: CI runs on push and pull request; all four platform jobs and the lint job pass; no secret is referenced; the default suite is unchanged and still fast.
 - **Existing tests affected**: none
-- **Status**: todo
+- **Status**: in progress
 - **Notes**: keep the workflow free of third-party actions beyond `actions/checkout` and `actions/setup-node`, pinned to a major version, so the supply chain stays small. Windows and macOS use the same `npm test`; no shell-specific step is added.
+  - Sequencing note for a successor: the workflow cannot run before it is pushed. The implementer and reviewer verify the YAML and the local suite; the overseer commits and pushes the approved part, watches the first run with `gh run list`/`gh run view`, and records the run id, URL and job results in this entry. If a job fails, that is a defect and gets a fresh implementer and reviewer cycle before the part is ticked done. The green run is condensed into `docs/completed_plan.md` when the phase is retired.
+  - Approved by the reviewer on 2026-12-14: `APPROVED`, with one recorded test-guard note (step-level `if: false` and `continue-on-error: true` mutations survive the workflow test) now recorded as E-033 and left for a follow-up hardening. Local gates: `npm test` 181 tests, 180 pass, 0 fail, 1 opt-in e2e skip, about 0.9 s; lint clean over 40 files; format clean over 39; typecheck is the D-001 placeholder; `git diff --check` clean. The workflow parses as valid YAML and both `v7` action refs and the Node 24/26 images exist.
 
 ## Part 3: Compatibility matrix and the real-Host workflow
 

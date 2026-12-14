@@ -236,6 +236,16 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by `shows a recovered listener with a neutral treatment and errors red only while failing` in `test/client.test.mjs` (Phase 3, Part 3). Red is reserved for `retrying` and `failed`.
 
+## Continuous integration
+
+### E-033. A workflow step is disabled without removing it
+
+**Situation**: someone adds a step-level `if: false`, `continue-on-error: true` or a redirecting `working-directory` to `.github/workflows/ci.yml`, so a gate still exists in the file but no longer blocks a merge.
+
+**Expected behaviour**: the workflow contract test fails, so a gate cannot be neutered by a small edit.
+
+**Status**: not handled. `test/workflow.test.mjs` asserts the job and step contract, including the exact `run` commands, but it ignores other step keys. The reviewer confirmed that `if: false` and `continue-on-error: true` mutations survive while all 14 contract mutations are caught. Recorded for a follow-up test hardening rather than repaired in Part 2.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
