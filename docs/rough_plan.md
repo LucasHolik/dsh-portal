@@ -16,7 +16,7 @@ A working plugin that serves the live GUI over configured listeners, with cookie
 
 Two installation shapes: a drop-in loader row for people who do not want another dependency, and a DSH bundle with a manifest, patch, locale and detail page so the plugin appears as a card in the plugin manager. Done when both paths are documented and have been exercised on a clean profile.
 
-## Phase 3: Hardening
+## Phase 3: Hardening (done)
 
 Bind failures retry with back-off instead of breaking the Host boot, a status surface reports listener state, an optional source-address allowlist for listeners that face the network directly, and a compatibility probe that degrades instead of crashing when the Host contract changes. Done when each behaviour has a test and the README documents it.
 
