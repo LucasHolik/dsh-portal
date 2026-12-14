@@ -2,7 +2,9 @@
 
 ## Open
 
-Phase 4 planning needs the decisions below. Each has a recommended option; none is decided until the user chooses.
+None. The Phase 4 decisions D-014 to D-019 are closed below.
+
+## Closed
 
 ### D-014. Where should the package be published?
 
@@ -19,7 +21,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: A, then publish from the user's own machine (or a protected CI job they authorise) and keep the repository name `dsh-portal`.
 
-**Status**: open, awaiting the user.
+**Choice**: npm under the scoped name `@lucasholik/dsh-portal`, published from the user's own machine or an authorised CI job. The repository name stays `dsh-portal`.
+
+**Reason**: The unscoped name is taken, the scope keeps the project name recognisable, and a scoped public package needs only `publishConfig.access` and the owner's npm login. A git or tarball install stays documented as the no-registry path.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-015. Which continuous integration provider and matrix?
 
@@ -35,7 +41,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: A.
 
-**Status**: open, awaiting the user.
+**Choice**: GitHub Actions with Ubuntu on Node 24 and 26, plus Windows and macOS on Node 26, running test, lint, format check and typecheck.
+
+**Reason**: The plugin targets all three platforms, the suite is fast and dependency-free, and the wider matrix catches path and line-ending mistakes that a single runner would miss.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-016. How is a release cut?
 
@@ -51,7 +61,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: A for the first release, with B as a later option once the manual flow is proven.
 
-**Status**: open, awaiting the user.
+**Choice**: manual version bump, tag `vX.Y.Z`, GitHub Release and publish from the maintainer's machine, with a `user-scripts/` helper that runs the gates and the checks.
+
+**Reason**: No new dependency or secret is needed for the first release, and publishing stays a deliberate human step with the owner's credentials. A tag-triggered CI publish remains a later option.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-017. How wide is the DSH compatibility matrix?
 
@@ -67,7 +81,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: B, with the matrix recorded in the README and `docs/completed_plan.md` per tested release.
 
-**Status**: open, awaiting the user.
+**Choice**: a CI job installs the latest 0.2.x DSH from npm, runs the default suite and a disposable Host smoke test, and `engines.dsh` widens only after that passes; the tested versions are recorded in the README.
+
+**Reason**: This gives evidence before the declared range changes, which D-007 requires. DSH 0.3.0-rc.1 is already published but stays outside the range until a separate decision tests it.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-018. Should the real-Host end-to-end check run in CI?
 
@@ -83,7 +101,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: C for now, with B once the workflow is proven.
 
-**Status**: open, awaiting the user.
+**Choice**: a scheduled and manually dispatchable GitHub Actions workflow runs the real-Host end-to-end check, not every pull request.
+
+**Reason**: Pull requests stay fast and token-free, while the strongest check still runs on a cadence and on demand with a job-local token.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-019. How much security guidance, and in what form?
 
@@ -99,9 +121,11 @@ Phase 4 planning needs the decisions below. Each has a recommended option; none 
 
 **Recommendation**: C.
 
-**Status**: open, awaiting the user.
+**Choice**: `docs/SECURITY.md` with a threat model, tailnet ACL examples including a sample ACL file, the `tailscale serve` caveat, TLS guidance and per-platform walkthroughs, linked from the README.
 
-## Closed
+**Reason**: The listener is the security boundary and the rough plan asks for the guidance in full. A separate document keeps the README readable while giving operators something they can copy.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-013. How does the read-only status panel read live Host state?
 

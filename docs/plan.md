@@ -1,5 +1,85 @@
 # Phase 4 plan: release
 
-Not planned yet: planning waits on the open decisions D-014 to D-019 in [decisions.md](decisions.md). Phase 3 (hardening) is complete and recorded in [completed_plan.md](completed_plan.md); the phase branch awaits merge. Plan Phase 4 from [rough_plan.md](rough_plan.md) at the start of the next session: publish the package, add continuous integration, document a compatibility matrix against DSH releases and write the security guidance in full, including tailnet ACL examples.
+Scope: make the plugin installable and usable by an outside user from the README alone. Publish it as `@lucasholik/dsh-portal`, add continuous integration on the three target platforms, prove a compatibility matrix against newer DSH releases before widening the declared range, document and exercise the release process, and write the security guidance in full. No runtime dependency is added; the client half and the default suite stay browser-free.
 
-Carried forward: the panel's rendered appearance is still unverified without browser control, E-003 (a Host origin that changes while the plugin is active) and E-014 (a loopback listener with no `tailscale serve` front) are reported but not repaired, E-017 (an untrusted HTTPS origin) and E-019 (a client abort during the cookie bootstrap) remain open, and no bug is open. See [edge_cases.md](edge_cases.md) and [bugs.md](bugs.md).
+Decisions: D-014 (scoped npm name), D-015 (CI matrix), D-016 (manual release), D-017 (compatibility evidence), D-018 (scheduled real-Host check) and D-019 (security guidance) are closed in [decisions.md](decisions.md).
+
+Status values: `todo`, `in progress`, `done`.
+
+## Part 1: Scoped package identity and publish metadata
+
+- **Complexity**: standard
+- **Goal**: the package can be published as `@lucasholik/dsh-portal` and installed from the registry with the documented command, without changing how the bundle loads or how the panel ships.
+- **Changes**: `package.json` name becomes `@lucasholik/dsh-portal`, with `publishConfig.access: "public"` and the metadata a registry page needs (keywords, homepage, bugs). `cordis.patch.yml` names the same scoped package in its inserted row while keeping the row id `dsh-portal`, so an existing profile override by id still works. README install examples, the `dsh` full-path examples, `docs/DETAIL.md` and `user-scripts/` comments use the scoped spec. The locale, icon, exports, `files`, `engines` and the client manifest are unchanged.
+- **Tests**: `npm pack --dry-run` lists the same files under the scoped name; a test asserts the manifest name, the `publishConfig`, the scoped patch row and the README install command agree; a disposable profile installs the packed tarball by path and shows the row in `--dump-config`.
+- **Acceptance criteria**: `dsh plugin --profile <name> add @lucasholik/dsh-portal` is the documented install; the bundle row and the plugin manager card still resolve; `npm pack --dry-run` and `npm publish --dry-run` succeed; the tarball installs and boots in a disposable profile.
+- **Existing tests affected**: `test/package.test.mjs` asserts `manifest.name === 'dsh-portal'` and the exact patch row `name: dsh-portal`; both assertions must become the scoped name. This edit needs the user's explicit approval before implementation; the user chose the scoped name on 2026-12-14, which is recorded here, and the approval is requested with this plan.
+- **Status**: todo
+- **Notes**: the package name appears in the patch row, so a scoped rename is a loader change as well as a metadata change. The row id stays `dsh-portal` so profile overrides by id keep working. `engines.dsh` is not widened in this part.
+
+## Part 2: Continuous integration on three platforms
+
+- **Complexity**: standard
+- **Goal**: every push and pull request runs the gates on the three target platforms, without secrets and without slowing the default suite.
+- **Changes**: new `.github/workflows/ci.yml` with `permissions: contents: read`, a concurrency group that cancels superseded runs, timeouts, `npm ci` with the npm cache, and jobs for Ubuntu on Node 24 and 26 plus Windows and macOS on Node 26 running `npm test`; a lint, format check and typecheck job on Ubuntu. The workflow installs no runtime dependency and runs no DSH, browser or tailnet step.
+- **Tests**: a new `test/workflow.test.mjs` asserts the workflow triggers, the four test jobs and their runner and Node versions, the lint and format gates, the read-only permissions and the absence of `pull_request_target` and of secrets in the CI workflow. The real proof is the first green run on the branch, recorded in `docs/completed_plan.md`.
+- **Acceptance criteria**: CI runs on push and pull request; all four platform jobs and the lint job pass; no secret is referenced; the default suite is unchanged and still fast.
+- **Existing tests affected**: none
+- **Status**: todo
+- **Notes**: keep the workflow free of third-party actions beyond `actions/checkout` and `actions/setup-node`, pinned to a major version, so the supply chain stays small. Windows and macOS use the same `npm test`; no shell-specific step is added.
+
+## Part 3: Compatibility matrix and the real-Host workflow
+
+- **Complexity**: high (installs an external DSH release, boots a Host and handles a job-local token)
+- **Goal**: prove the plugin against the newest 0.2.x DSH before widening `engines.dsh`, and keep the real-Host end-to-end check running on a schedule and on demand.
+- **Changes**: new `.github/workflows/compat.yml` that installs the latest published 0.2.x `@deepseek-ai/dsh` into a temporary prefix, runs the default suite and a disposable Host smoke test (boot a Host with a temporary `DSH_HOME` and profile, configure a loopback listener, confirm the retry and the status route, request the GUI through the listener), and records the tested version in the job summary. New `.github/workflows/e2e.yml` with `workflow_dispatch` and a schedule that runs `test/e2e.test.mjs` against a disposable Host with a job-local token, never printed. A small cross-platform helper under `user-scripts/` holds the Host smoke steps so the workflow and a human run the same commands. `engines.dsh` widens only in a follow-up commit after a green compat run, with the tested version named in the README and `docs/completed_plan.md`.
+- **Tests**: the smoke helper is exercised locally on a disposable profile; `test/workflow.test.mjs` (or a new case in it) asserts the compat and e2e workflows exist, use a disposable `DSH_HOME`, and never echo the token; the matrix result is recorded in the README table.
+- **Acceptance criteria**: the compat job is green against the latest 0.2.x DSH and the smoke test proves retry, status and proxy; the scheduled e2e workflow is green on a manual dispatch; the README names every tested DSH version and the declared range; the token never appears in a log.
+- **Existing tests affected**: none
+- **Status**: todo
+- **Notes**: DSH 0.3.0-rc.1 is already published but is outside `>=0.2.2-rc.5 <0.3.0`; it stays out of scope until a separate decision after the 0.2.x evidence. The compat job must not make the pull request path depend on the network beyond the registry.
+
+## Part 4: Release process and first publish
+
+- **Complexity**: high (publishing is irreversible and uses the owner's credentials)
+- **Goal**: a documented, repeatable release that the owner can run, ending in a published `@lucasholik/dsh-portal` and a GitHub Release.
+- **Changes**: new `user-scripts/release.sh` and `release.bat` that check the branch and a clean tree, run `npm test`, `npm run lint`, `npm run format:check`, `npm run typecheck` and `git diff --check`, require the new version as an argument, update `package.json` and `package-lock.json`, commit `Release X.Y.Z`, tag `vX.Y.Z`, push the branch and tag, and stop before publishing with the exact `npm publish --access public` command printed. New `docs/RELEASING.md` with the checklist and the rollback and deprecation path. README gains the registry install and the versioning policy.
+- **Tests**: a new `test/release.test.mjs` asserts the scripts exist, are referenced by the docs, stop before publishing, and that `package-lock.json` and `package.json` versions agree; `npm pack --dry-run` and `npm publish --dry-run` are run and recorded. The actual publish is a human step with the owner's credentials, never performed by an agent.
+- **Acceptance criteria**: the scripts are idempotent and refuse a dirty tree or a taken tag; the dry runs succeed; `docs/RELEASING.md` covers version choice, notes, publish, verify and yank; the owner can follow it without prior context.
+- **Existing tests affected**: none
+- **Status**: todo
+- **Notes**: no npm token is stored in the repository, and an agent must never run `npm publish` or handle 2FA. If the owner later wants tag-triggered publishing, that is a new decision and a repository secret they own.
+
+## Part 5: Security guidance
+
+- **Complexity**: high (security-sensitive documentation)
+- **Goal**: an operator can choose a safe setup and understand the boundary before exposing a listener.
+- **Changes**: new `docs/SECURITY.md` with the threat model (a client that reaches a listener holds owner-level access; the token never reaches the browser; the cookie is injected by the proxy; TLS terminates at the listener or at `tailscale serve`; the allowlist is defence in depth and cannot distinguish devices behind `tailscale serve`), recommended setups for loopback plus `tailscale serve`, a tailnet listener and a LAN listener, the failure modes (E-003, E-014, E-017, E-019), incident steps (stop the Host, remove the listener, rotate the launch token, review tailnet ACLs) and per-platform walkthroughs for macOS, Windows and Linux. New `docs/tailscale-acl.example.json` with a least-privilege ACL sample. README security section links to the guide, and `docs/DETAIL.md` points at it.
+- **Tests**: a new `test/docs.test.mjs` asserts the required headings and links exist, the sample ACL parses as JSON and grants only the documented ports, the guide names the `tailscale serve` limitation and the owner-access boundary, and no token, cookie or credential appears. `npm run format:check` covers the Markdown.
+- **Acceptance criteria**: the guide matches the shipped behaviour, the ACL sample is valid and least privilege, the README links it, and no statement promises a guarantee the code does not provide.
+- **Existing tests affected**: none
+- **Status**: todo
+- **Notes**: the guide must not recommend publishing a listener to the internet, and it must keep the panel's read-only status in scope rather than implying it can enforce policy.
+
+## Part 6: Outside-in installation verification
+
+- **Complexity**: standard
+- **Goal**: prove that a person who has never seen the repository can install and use the plugin from the README alone.
+- **Changes**: none to the product unless the check finds a gap; the work is a disposable-profile exercise following the README verbatim, from the packed tarball and then from the published scoped package if it is available, including a listener, the allowlist and the panel data path. Record the token-free commands and the outcome in `docs/completed_plan.md`.
+- **Tests**: the exercise itself, plus any regression test the gaps it finds require.
+- **Acceptance criteria**: install, configure, boot, proxy, allowlist and panel data path all work from the README alone; the panel's rendered appearance is reported unverified unless a browser is available; the disposable profile is removed.
+- **Existing tests affected**: none
+- **Status**: todo
+- **Notes**: this part depends on Parts 1, 4 and 5. Do not claim a visual pass without browser control.
+
+## Phase verification
+
+For every part, run `npm test` quietly, `npm run lint`, `npm run format:check`, `npm run typecheck` and `git diff --check`. The default suite must stay fast and free of DSH, internet, browser and tailnet dependencies; CI is the only place that installs DSH or boots a Host. No existing test is edited without the approval recorded in Part 1; all other parts add tests.
+
+After all six parts are approved, open a pull request to `main` with the phase summary and the CI and compatibility evidence, and ask the user for explicit approval to merge. Do not merge it.
+
+## Session plan and deferred items
+
+The session cap is three parts. Parts 1 to 3 fit one session; Parts 4 to 6 need a second, because publishing and the outside-in check depend on them. If the session ends after Part 3, record the state here, commit, push and continue in a fresh session.
+
+Deferred beyond Phase 4: DSH 0.3.x support (a new decision after testing), an automated tag-triggered publish (D-016 keeps it manual for now), any client panel editing (D-010 keeps the panel read-only), and E-019 (a client abort during the cookie bootstrap).
