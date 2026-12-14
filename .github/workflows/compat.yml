@@ -1,0 +1,97 @@
+name: Compatibility
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  supported:
+    name: Supported DSH (blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Resolve the newest DSH that satisfies engines.dsh
+        run: |
+          version="$(node user-scripts/host-smoke.mjs --mode supported)"
+          echo "DSH_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install DSH into a temporary prefix
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dsh-prefix" "@deepseek-ai/dsh@$DSH_VERSION" --no-audit --no-fund
+          echo "DSH_PREFIX=$RUNNER_TEMP/dsh-prefix" >> "$GITHUB_ENV"
+      - run: npm test
+      - name: Boot a disposable Host and prove the listener paths
+        id: smoke
+        run: node user-scripts/host-smoke.mjs --mode smoke --dsh-prefix "$DSH_PREFIX" --work-dir "$RUNNER_TEMP/dsh-portal-supported"
+      - name: Record the tested version
+        if: always()
+        run: |
+          {
+            echo "### Supported DSH compatibility (blocking)"
+            echo ""
+            echo "- DSH version satisfying \`engines.dsh\`: \`${DSH_VERSION:-not resolved}\`"
+            echo "- Host smoke outcome: ${{ steps.smoke.outcome }}"
+            echo "- This job gates the workflow: a failure here fails the run."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  probe:
+    name: Newest 0.2.x probe (non-blocking)
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - name: Resolve the newest published 0.2.x DSH
+        run: |
+          version="$(node user-scripts/host-smoke.mjs --mode latest)"
+          echo "DSH_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install DSH into a temporary prefix
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dsh-prefix-probe" "@deepseek-ai/dsh@$DSH_VERSION" --no-audit --no-fund
+          echo "DSH_PREFIX=$RUNNER_TEMP/dsh-prefix-probe" >> "$GITHUB_ENV"
+      - run: npm test
+      - name: Boot a disposable Host and prove the listener paths
+        id: smoke
+        run: |
+          set -o pipefail
+          node user-scripts/host-smoke.mjs --mode smoke --dsh-prefix "$DSH_PREFIX" --work-dir "$RUNNER_TEMP/dsh-portal-probe" 2>&1 | tee "$RUNNER_TEMP/probe-smoke.log"
+      - name: Record the probe version, outcome and failure reason
+        if: always()
+        run: |
+          outcome="${{ steps.smoke.outcome }}"
+          line="$(grep -m1 -F 'incompatible DeepSeek Harness' "$RUNNER_TEMP/probe-smoke.log" 2>/dev/null || true)"
+          if [ -z "$line" ]; then
+            line="$(grep -m1 '^dsh-portal smoke failed:' "$RUNNER_TEMP/probe-smoke.log" 2>/dev/null || true)"
+          fi
+          if [ "$outcome" = "success" ]; then
+            reason="none"
+          elif [ -z "$line" ]; then
+            reason="the probe did not reach the Host smoke step"
+          else
+            reason="$(printf '%s' "$line" | sed 's/^[[:space:]]*//')"
+          fi
+          {
+            echo "### Newest 0.2.x DSH probe (non-blocking)"
+            echo ""
+            echo "- DSH version from the npm registry: \`${DSH_VERSION:-not resolved}\`"
+            echo "- Host smoke outcome: ${{ steps.smoke.outcome }}"
+            echo "- Failure reason: \`${reason}\`"
+            echo "- This probe never gates the run (D-020): it records whether the newest published 0.2.x still provides the Host contract."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -26,7 +26,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the proxy discovers the new origin or refuses requests with a clear status instead of hanging.
 
-**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only.
+**Status**: not handled. The captured origin is fixed at activation, so the proxy keeps dialling the old port; the status snapshot reports that the listener is still `listening`, because the bind is unaffected, and the Phase 3 panel reports listener state only. `docs/SECURITY.md` documents the `502`/`503` symptom and the Host-restart remedy.
 
 ### E-004. A wildcard address is configured
 
@@ -152,7 +152,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: configuration is rejected, so the Host cannot enter a request loop.
 
-**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
+**Status**: handled for literal IPv4 and IPv6 addresses, their expanded and IPv4-mapped forms, bracketed origins and `localhost`, before any effect, by `rejects a listener that targets the captured origin before registering an effect` in `test/index.test.mjs` (Phase 3, Part 1). This includes a listener on the Host origin's own address and port: booting the Host on the listener's port, for example `--port 3088` with a `127.0.0.1:3088` listener, is refused at activation, so the README keeps the Host on `--port 0` and puts a stable port on the listener. Residual gap: an origin returned as a wildcard (`0.0.0.0` or `::`) or as a DNS name is not matched by the check, so such a listener would bind and then retry `EADDRINUSE` rather than fail activation. The current Host returns a literal loopback origin, so this is recorded rather than repaired.
 
 ### E-017. The Host origin itself serves HTTPS with a certificate Node does not trust
 
@@ -160,7 +160,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin should reach the origin or report a clear incompatibility. Today the cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`.
 
-**Status**: not handled. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3.
+**Status**: not handled. The Phase 1 cookie exchange and the proxy use Node's default certificate verification, so a self-signed origin fails with a `CookieExchangeError` or a proxy `502`. Phase 1 assumes the default plain-HTTP loopback origin; the compatibility probe is D-007 and this can be revisited in Phase 3. `docs/SECURITY.md` documents the `502`/`503` symptoms and the unsupported-origin guidance.
 
 ### E-018. The de facto `Proxy-Connection` header arrives from the client
 
@@ -176,7 +176,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no origin request is made after the abort.
 
-**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner.
+**Status**: not handled: one request may still be sent, because the proxy checks the destroyed response only after the session resolves. The request is harmless and the socket is torn down, but cancelling the exchange would be cleaner. `docs/SECURITY.md` explains that this path is not an access or session boundary.
 
 ### E-020. The client sends dot segments, backslashes or `OPTIONS *`
 
@@ -236,6 +236,66 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: handled by `shows a recovered listener with a neutral treatment and errors red only while failing` in `test/client.test.mjs` (Phase 3, Part 3). Red is reserved for `retrying` and `failed`.
 
+## Continuous integration
+
+### E-033. A workflow step is disabled without removing it
+
+**Situation**: someone adds a step-level `if: false`, `continue-on-error: true` or a redirecting `working-directory` to `.github/workflows/ci.yml`, so a gate still exists in the file but no longer blocks a merge.
+
+**Expected behaviour**: the workflow contract test fails, so a gate cannot be neutered by a small edit.
+
+**Status**: handled by `keeps every job and step from softening or redirecting a gate` in `test/workflow.test.mjs` (Phase 4, Part 2 fix), which rejects `if`, `continue-on-error` and `working-directory` at job and step level; adding `continue-on-error: true` to a step fails that test. Residual gaps: the parser requires the colon immediately after the key, so `if : false` or `"if": false` is not caught, and a later, more specific `.gitattributes` rule could override the LF pin while the LF test still passes. Both are recorded rather than repaired; the workflow and attribute files are short and reviewed.
+
+### E-034. A Windows checkout materialises CRLF and exact-text assertions fail
+
+**Situation**: the Windows runner checks out the repository with `core.autocrlf=true`, so `cordis.patch.yml`, the Markdown and the JavaScript arrive with CRLF. `test/package.test.mjs` compares an exact LF patch block and matches a detail image line ending in `\r`.
+
+**Expected behaviour**: every platform checks out the text files with LF, so the same assertions pass without changing the merged tests.
+
+**Status**: handled by the repository `.gitattributes` (Phase 4, Part 2 fix): `* text=auto eol=lf` pins LF for every text file and `*.bat text eol=crlf` keeps the Windows batch scripts native, applied on checkout. `pins LF for the repository and CRLF for the batch scripts` in `test/workflow.test.mjs` guards the rules and their order. The first Windows CI run failed before the fix; the next run is the proof.
+
+### E-035. The helper's `--keep` flag leaves the Host credential file behind
+
+**Situation**: `user-scripts/host-smoke.mjs --keep` retains the disposable directory for debugging on a failure. The Host writes its browser-session credential to `<work>/home/.credentials.yaml`.
+
+**Expected behaviour**: the directory is removed on success and on failure; with `--keep` it is retained, but no secret is printed or committed.
+
+**Status**: not handled. The credential file is never read, printed or recorded, and the helper tells the operator the directory was kept, but it does not remove or warn about `home/.credentials.yaml`. A kept directory is a local secret and must be deleted after debugging. Recorded from the Part 3 review; the default path removes every disposable directory.
+
+### E-036. A `--dsh` path containing spaces on Windows needs a shell shim
+
+**Situation**: a caller passes `--dsh "C:\Program Files\...\dsh.cmd"` on Windows. The helper sets `shell: true` for a `.cmd` shim but passes the path unquoted, so the spaced path can fail.
+
+**Expected behaviour**: every invocation route accepts the installed CLI.
+
+**Status**: not handled. `--dsh-prefix` resolves the CLI from an npm prefix and is the portable Windows route, and the workflows use it; a bare `--dsh` works without spaces. Recorded from the Part 3 review rather than repaired.
+
+## Compatibility
+
+### E-037. The newest published DSH removes the Host service the plugin needs
+
+**Situation**: DSH `0.2.3-alpha.4` replaced `ctx.connection.authenticatedUrl` with a `HostConnectionHandle`; the tokenised entry URL is delivered by the `webserver/entry-url` event.
+
+**Expected behaviour**: the plugin refuses to activate with a named compatibility error, the declared range excludes that release, and the compatibility probe records the break without gating pull requests.
+
+**Status**: handled by `src/compat.js` (the named `CompatibilityError`), the blocking `supported` job and the non-gating `probe` job in `.github/workflows/compat.yml`, and the README matrix (D-020). Not repaired: supporting `0.2.3` needs a new decision and a seam on `webserver/entry-url`; `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`.
+
+### E-038. The CI runner has no pnpm, so the bundle install falls back
+
+**Situation**: `dsh plugin add` forwards to pnpm. On a clean GitHub runner with an npm-installed DSH there is no pnpm, so the bundle install fails; locally with the desktop CLI it succeeds because that environment ships pnpm.
+
+**Expected behaviour**: the smoke still installs the plugin and proves the Host paths, and reports which install shape it used.
+
+**Status**: handled by the helper's documented insert-row fallback. The compat run reports `install=insert` and still proves retry, status and proxy; the bundle install path was proved locally with the desktop CLI. The README now states that `dsh plugin add` forwards to pnpm and that pnpm must be installed for a bundle install, and `docs/RELEASING.md` repeats the requirement for the release check.
+
+### E-039. The e2e workflow cannot be dispatched before it is on the default branch
+
+**Situation**: `.github/workflows/e2e.yml` uses `workflow_dispatch` and a schedule. GitHub resolves both against the default branch, so on `phase-4-release` the REST dispatch returns 404 even though the file exists on the branch.
+
+**Expected behaviour**: the manual dispatch and the first scheduled run happen once the file is on `main`; until then the job is proved locally and by static review.
+
+**Status**: not handled by the repository, because this is a GitHub rule. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5 and 0.2.3-alpha.4, and the workflow is guarded by `test/workflow.test.mjs`; the first real dispatch is deferred to after the Phase 4 pull request merges, and is recorded as an open verification for the next session.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
@@ -268,4 +328,14 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the README explains the symptom; the status surface, when it exists, reports that the listener is up and unreachable from the network.
 
-**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README explains the symptom.
+**Status**: not handled. The Phase 3 panel reports listener state only, so a healthy loopback listener with no `serve` front remains indistinguishable from a reachable one; the README and `docs/SECURITY.md` explain the symptom and the `tailscale serve status` and ACL checks.
+
+## Release
+
+### E-040. A release rerun meets an unusual tag state
+
+**Situation**: a rerun of an already-cut release finds that `vX.Y.Z` exists only on `origin` alongside later local commits, or that a local tag with that name points at a non-commit object.
+
+**Expected behaviour**: the helper recognises the already-cut release, creates no second commit or tag, never force-pushes or moves a pushed tag, and refuses a tag that does not name the release commit.
+
+**Status**: partly handled by `user-scripts/release.mjs` (Phase 4, Part 4). A remote-only tag is fetched and verified, and the helper refuses a tag whose commit subject is not `Release X.Y.Z` or whose commit is not an ancestor of `HEAD`; a rerun after later commits reports the release and deliberately leaves those commits unpushed. A local tag on a non-commit object is not caught by the taken-tag check, because `rev-parse tag^{commit}` fails and the helper treats it as absent; the run then stops when tag creation fails, after the version commit. The operator inspects the tag and recovers by hand. Recorded from the Part 4 review; no path rewrites history and none force-pushes.

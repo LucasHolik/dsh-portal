@@ -9,7 +9,7 @@
  * `src/index.js`, which registers the token-free route this panel polls.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-portal',
+  id: '@lucasholik/dsh-portal',
   factory(require) {
     const React = require('react')
 

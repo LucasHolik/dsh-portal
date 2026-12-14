@@ -1,0 +1,6 @@
+# Materialise every text file with LF in the working tree on every platform, so
+# tests that compare exact file contents behave the same on Windows.
+* text=auto eol=lf
+
+# Windows batch scripts stay CRLF, which is what cmd.exe expects.
+*.bat text eol=crlf

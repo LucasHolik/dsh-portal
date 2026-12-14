@@ -1,5 +1,7 @@
 # Phase 4 plan: release
 
-Not planned yet. Phase 3 (hardening) is complete and recorded in [completed_plan.md](completed_plan.md); the phase branch awaits merge. Plan Phase 4 from [rough_plan.md](rough_plan.md) at the start of the next session: publish the package, add continuous integration, document a compatibility matrix against DSH releases and write the security guidance in full, including tailnet ACL examples.
+Phase 4 is complete and recorded in [completed_plan.md](completed_plan.md). All six parts are approved and committed on `phase-4-release`; pull request #6 (https://github.com/LucasHolik/dsh-portal/pull/6) is open for the owner's review and merge. No agent may merge it.
 
-Carried forward: the panel's rendered appearance is still unverified without browser control, E-003 (a Host origin that changes while the plugin is active) and E-014 (a loopback listener with no `tailscale serve` front) are reported but not repaired, E-017 (an untrusted HTTPS origin) and E-019 (a client abort during the cookie bootstrap) remain open, and no bug is open. See [edge_cases.md](edge_cases.md) and [bugs.md](bugs.md).
+The first public release of `@lucasholik/dsh-portal` is the owner's manual step: after the pull request merges, run the helper from [RELEASING.md](RELEASING.md) on `main` and publish with `npm publish --access public`. The real-Host `e2e.yml` workflow can only be dispatched from `main` after the merge (E-039); dispatch it once and record the run in [completed_plan.md](completed_plan.md).
+
+No next phase is planned in [rough_plan.md](rough_plan.md). Remaining work is the owner's release, DSH 0.2.3 or 0.3.x support under a new decision (D-020), and the panel's visual check when a browser is available. No bug is open; E-003, E-014, E-017 and E-019 remain not handled and are documented in the README and [SECURITY.md](SECURITY.md).

@@ -2,9 +2,151 @@
 
 ## Open
 
-None. Every decision needed for Phase 3 is closed below.
+None. The Phase 4 decisions D-014 to D-019 are closed below.
 
 ## Closed
+
+### D-020. What should the compatibility job assert when the newest DSH breaks the Host contract?
+
+**Question**: D-017 planned a blocking job against the newest published 0.2.x DSH and a widened `engines.dsh` after a green run. What happens when that release no longer provides the Host contract the plugin needs?
+
+**Context**: on 2026-12-14 the newest published 0.2.x is `0.2.3-alpha.4`. Its `ctx.connection` is a `HostConnectionHandle` with no `authenticatedUrl`; the tokenised entry URL moved to the `webserver/entry-url` event. The plugin's activation probe raises its named `CompatibilityError`, so a smoke test can never be green there and `engines.dsh` cannot honestly widen. A permanently red required job would block every pull request, while suppressing the evidence would hide the break.
+
+**Options**:
+
+- A. Run the blocking job against the newest 0.2.x anyway: honest but permanently red until the plugin gains a 0.2.3 seam.
+- B. Run the blocking job against the newest published DSH that satisfies the declared range, and a separate non-blocking probe against the newest 0.2.x that records the outcome: PRs stay green and the break stays visible.
+- C. Drop the compatibility job this phase: fastest, but no matrix evidence at all.
+- D. Support 0.2.3 now from the `webserver/entry-url` seam: a new scope and implementation, beyond Phase 4.
+
+**Choice**: B. The blocking `compat` job installs the newest published DSH that satisfies `engines.dsh` (currently `0.2.2-rc.5`), runs the default suite and the Host smoke test, and must be green. A separate `probe` job installs the newest published 0.2.x (`0.2.3-alpha.4` today), runs the same suite and smoke, is marked `continue-on-error: true`, and records the version, outcome and any named contract error in the job summary. It never gates a pull request. `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`; no widening happens in Phase 4.
+
+**Reason**: This keeps the pull request path honest and green while recording the 0.2.3 contract break on every run, which is the evidence a later decision needs. It avoids claiming compatibility the code does not provide and avoids dropping the matrix entirely. Supporting 0.2.3 remains a new decision and implementation.
+
+**Decided by**: the user, 2026-12-14.
+
+### D-014. Where should the package be published?
+
+**Question**: which registry and package name should Phase 4 publish under?
+
+**Context**: the npm name `dsh-portal` is already taken by a third party (a reserved `0.0.1` portal toolkit), so the current manifest name cannot be published as it stands. npm publishing also needs the user's own npm credentials and 2FA; an agent must not handle them. DSH installs a bundle with `dsh plugin add <spec>`, which forwards to pnpm, so a git or tarball spec may be an alternative to a registry.
+
+**Options**:
+
+- A. npm under a scope the user owns, for example `@lucasholik/dsh-portal`: keeps the project name, needs an npm scope and login, and changes the install command in the README.
+- B. npm under a free unscoped name, for example `dsh-portal-plugin`: no scope needed, but the obvious name is lost and the manifest, README and repository name drift apart.
+- C. GitHub Releases or a git spec, no npm: no registry account or token, but installs need git access and lose registry metadata and version resolution.
+- D. Checkout install only: no publishing work in Phase 4, which then covers CI, the compatibility matrix and security guidance only.
+
+**Recommendation**: A, then publish from the user's own machine (or a protected CI job they authorise) and keep the repository name `dsh-portal`.
+
+**Choice**: npm under the scoped name `@lucasholik/dsh-portal`, published from the user's own machine or an authorised CI job. The repository name stays `dsh-portal`.
+
+**Reason**: The unscoped name is taken, the scope keeps the project name recognisable, and a scoped public package needs only `publishConfig.access` and the owner's npm login. A git or tarball install stays documented as the no-registry path.
+
+**Decided by**: the user, 2026-12-14.
+
+### D-015. Which continuous integration provider and matrix?
+
+**Question**: where and on which platforms should the gates run?
+
+**Context**: the target platforms are macOS, Windows and Linux, and the default suite is fast and dependency-free. No CI exists today and there is no `.github/` directory.
+
+**Options**:
+
+- A. GitHub Actions with Ubuntu on Node 24 and 26, plus Windows and macOS on Node 26, running test, lint, format check and typecheck: broad platform coverage, five jobs.
+- B. GitHub Actions on Ubuntu only, Node 24 and 26: cheapest and fastest, but no CI evidence for the two other target platforms.
+- C. No CI: keep the local gates, no hosted runs.
+
+**Recommendation**: A.
+
+**Choice**: GitHub Actions with Ubuntu on Node 24 and 26, plus Windows and macOS on Node 26, running test, lint, format check and typecheck.
+
+**Reason**: The plugin targets all three platforms, the suite is fast and dependency-free, and the wider matrix catches path and line-ending mistakes that a single runner would miss.
+
+**Decided by**: the user, 2026-12-14.
+
+### D-016. How is a release cut?
+
+**Question**: what is the release process for a version?
+
+**Context**: the package is plain ESM with no build step. Publishing needs credentials. The repository has no release tooling.
+
+**Options**:
+
+- A. Manual: bump the version, commit, tag `vX.Y.Z`, push the tag, create a GitHub Release with notes, publish from the maintainer's machine; a `user-scripts/` helper documents the steps. No dependency.
+- B. Automated on tag with a GitHub Actions publish job using an npm token stored as a repository secret: repeatable, but adds secret handling that the user must own.
+- C. changesets or release-please: pull-request driven versioning and notes, at the cost of a development dependency or a GitHub app.
+
+**Recommendation**: A for the first release, with B as a later option once the manual flow is proven.
+
+**Choice**: manual version bump, tag `vX.Y.Z`, GitHub Release and publish from the maintainer's machine, with a `user-scripts/` helper that runs the gates and the checks.
+
+**Reason**: No new dependency or secret is needed for the first release, and publishing stays a deliberate human step with the owner's credentials. A tag-triggered CI publish remains a later option.
+
+**Decided by**: the user, 2026-12-14.
+
+### D-017. How wide is the DSH compatibility matrix?
+
+**Question**: which DSH releases should Phase 4 test and declare?
+
+**Context**: `engines.dsh` is `>=0.2.2-rc.5 <0.3.0`, the only tested release is 0.2.2-rc.5, and D-007 says to widen the range only after testing a newer release. The Host contract is probed at activation but cannot be repaired.
+
+**Options**:
+
+- A. Keep the narrow range and document 0.2.2-rc.5 as the tested release: no new work, no new evidence.
+- B. Add a CI job that installs the latest 0.2.x DSH from npm, runs the default suite and a Host smoke test, and widen `engines.dsh` only after it passes.
+- C. Also track DSH pre-releases and widen continuously: most current, most churn and flakiness.
+
+**Recommendation**: B, with the matrix recorded in the README and `docs/completed_plan.md` per tested release.
+
+**Choice**: a CI job installs the latest 0.2.x DSH from npm, runs the default suite and a disposable Host smoke test, and `engines.dsh` widens only after that passes; the tested versions are recorded in the README.
+
+**Reason**: This gives evidence before the declared range changes, which D-007 requires. DSH 0.3.0-rc.1 is already published but stays outside the range until a separate decision tests it.
+
+**Decided by**: the user, 2026-12-14.
+
+**Superseded by**: D-020 for the job-gating rule, because `0.2.3-alpha.4` removed the Host contract the plugin needs. The declared range and the requirement to test before widening still stand.
+
+### D-018. Should the real-Host end-to-end check run in CI?
+
+**Question**: should the opt-in `test/e2e.test.mjs` run in a hosted job, or stay local?
+
+**Context**: the check needs a running DSH Host, a disposable `DSH_HOME` and a launch token created in the job. It proves the GUI, RPC and event mux paths but adds a DSH install and a token to CI.
+
+**Options**:
+
+- A. Keep it local-only; CI runs the default suite: fastest and no token handling.
+- B. Run it in a separate GitHub Actions workflow that installs DSH, boots a disposable Host and passes a job-local token to the test: strongest evidence, more moving parts and network dependence.
+- C. Run it on a schedule or manual dispatch only, not on every pull request.
+
+**Recommendation**: C for now, with B once the workflow is proven.
+
+**Choice**: a scheduled and manually dispatchable GitHub Actions workflow runs the real-Host end-to-end check, not every pull request.
+
+**Reason**: Pull requests stay fast and token-free, while the strongest check still runs on a cadence and on demand with a job-local token.
+
+**Decided by**: the user, 2026-12-14.
+
+### D-019. How much security guidance, and in what form?
+
+**Question**: what should the security documentation cover and where should it live?
+
+**Context**: the listener is the security boundary and a client that reaches it holds owner-level access. The README already has a short section; the rough plan asks for the guidance in full, including tailnet ACL examples.
+
+**Options**:
+
+- A. Extend the README only: one place for users, but it grows long and mixes installation with policy.
+- B. Add `docs/SECURITY.md` with a threat model, tailnet ACL examples, the `tailscale serve` caveat, TLS guidance and Windows firewall and LAN notes, and link it from the README.
+- C. B plus a sample ACL JSON file and per-platform walkthroughs: most complete, more to maintain.
+
+**Recommendation**: C.
+
+**Choice**: `docs/SECURITY.md` with a threat model, tailnet ACL examples including a sample ACL file, the `tailscale serve` caveat, TLS guidance and per-platform walkthroughs, linked from the README.
+
+**Reason**: The listener is the security boundary and the rough plan asks for the guidance in full. A separate document keeps the README readable while giving operators something they can copy.
+
+**Decided by**: the user, 2026-12-14.
 
 ### D-013. How does the read-only status panel read live Host state?
 

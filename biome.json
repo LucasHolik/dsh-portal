@@ -4,6 +4,7 @@
     "includes": [
       "src/**",
       "test/**",
+      "user-scripts/**/*.mjs",
       "package.json",
       "README.md",
       "AGENTS.md",

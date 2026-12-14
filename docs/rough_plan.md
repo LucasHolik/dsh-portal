@@ -20,6 +20,6 @@ Two installation shapes: a drop-in loader row for people who do not want another
 
 Bind failures retry with back-off instead of breaking the Host boot, a status surface reports listener state, an optional source-address allowlist for listeners that face the network directly, and a compatibility probe that degrades instead of crashing when the Host contract changes. Done when each behaviour has a test and the README documents it.
 
-## Phase 4: Release
+## Phase 4: Release (done)
 
 Publish the package, add continuous integration, document a compatibility matrix against DSH releases, and write the security guidance in full, including tailnet ACL examples. Done when an outside user can install and use it from the README alone.

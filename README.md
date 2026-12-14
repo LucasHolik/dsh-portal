@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 3 (hardening) complete, awaiting merge.** HTTP listeners proxy the running GUI with the owner cookie injected automatically and streamed responses, WebSocket upgrades pass through so the RPC channel connects, TLS listeners validate their certificate pair once at activation, and an opt-in end-to-end check has been run against a real DSH Host. A listener that cannot bind now retries with exponential back-off instead of failing for the life of the process, the plugin rejects a listener that would proxy to itself, and it probes the Host contract at activation. The plugin installs as a DSH bundle and ships its own title, description, detail page and icon for the plugin manager. The three open low-severity bugs from Phase 1 are fixed. Each listener can now restrict the clients that reach it by source address, and a read-only status panel in the existing GUI shows each listener's state, last error and configured allowlist. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 4 (release) complete, awaiting merge.** The package is release-ready as `@lucasholik/dsh-portal`: CI runs the gates on Ubuntu, Windows and macOS, the compatibility matrix tracks the supported DSH release and records the newest 0.2.x break, the release helper and checklist are in place, and the security guide and Tailscale ACL sample are written. The outside-in check installs the packed tarball into a fresh profile and reaches the GUI, the status route and the allowlist. The first public release is cut by the owner from `main` after this phase merges; until then the registry command returns 404 and the packed tarball is the install path. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -19,30 +19,58 @@ It is not a second harness and it does not start one. It fronts the GUI that is 
 
 ## Installing and configuring
 
-The plugin is a DSH bundle. Install it from the checkout with `dsh plugin`, naming the profile you boot:
+The plugin is a DSH bundle, distributed as the scoped package `@lucasholik/dsh-portal`. It installs into a profile, the directory `$DSH_HOME/profiles/<name>` that holds that profile's bundle layers, so the profile must already contain the web app, not merely exist, before you add the plugin.
+
+### Check or create the profile
+
+A fresh `DSH_HOME` has no profiles. Installing into a missing name creates only a bare profile, without the web app that the plugin fronts, and a Host booted from it waits for the `webServer` and `connection` services that never arrive.
+
+First check whether the profile exists and already contains the web app, using `dsh --profile <name> --dump-config`. On a fresh `DSH_HOME` the check fails at once:
 
 ```sh
-dsh plugin --profile desktop add /path/to/dsh-portal
+dsh --profile portal --dump-config
 ```
 
-Use another profile name if you boot a different one. The install links the checkout into the profile, adds `dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<profile>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
+The command prints the composed profile tree and exits with `dsh: profile "<name>" does not exist` when the profile is missing. That error suggests creating the profile with `dsh plugin --profile portal add <package>`; accept that only if a bare profile is what you want, because the suggestion creates a profile without the web app. An existing profile can also lack the web app, so confirm the printed tree includes the web app, for example `@deepseek-ai/dsh-web-app`, before you rely on it. Profiles are plain directories under `$DSH_HOME/profiles` (`%DSH_HOME%\profiles` on Windows), so you can list that directory instead.
+
+Only for a new or disposable profile, bootstrap the shipped web template and print the result without booting:
+
+```sh
+dsh --profile portal --from-default-profile web --dump-config
+```
+
+**Warning**: this replaces the named profile with a fresh copy of the shipped web template and drops every plugin installed in it. It does not merge. Bootstrap only a custom profile name: a shipped profile name such as `web`, `headless` or `desktop` cannot be a custom profile target, so the CLI refuses it with a message such as `dsh: profile "web" names shipped profile "web" and cannot be a custom profile target; omit --from-default-profile to use it`. The `desktop` profile is additionally app-managed and refuses with its own message. Run the check above first, and bootstrap only when you can discard the profile. For a new profile, the check reports that the name does not exist and the bootstrap creates it.
+
+The `desktop` profile is managed by the Desktop app, not the CLI. Open the Desktop app once, and fully quit it before running `dsh plugin --profile desktop ...`; until then the command stops with `Open DeepSeek Harness Desktop once to initialize its profile`. The Desktop app also refuses to replace its profile, so `dsh --profile desktop --from-default-profile web` fails with `profile "desktop" is managed exclusively by the Electron application`. For a CLI-only setup, bootstrap a different name as above and install into that.
+
+### Install the bundle
+
+Install from the registry with `dsh plugin`, naming the profile you boot:
+
+```sh
+dsh plugin --profile desktop add @lucasholik/dsh-portal
+```
+
+Use another profile name if you boot a different one, for example `dsh plugin --profile portal add @lucasholik/dsh-portal` after bootstrapping `portal`. The install downloads the package into the profile, adds `@lucasholik/dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<name>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
+
+The registry is the primary install path once the package has been published. If the registry lookup does not resolve the name yet, the packed tarball or the checkout path below installs the same bundle. Pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.1.0.tgz`.
 
 If `dsh` is not on `PATH`, call the executable by its full path. On macOS the desktop app bundles it at:
 
 ```sh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add /path/to/dsh-portal
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
 You can also link it once and keep using `dsh`:
 
 ```sh
 sudo ln -s "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" /usr/local/bin/dsh
-dsh plugin --profile desktop add /path/to/dsh-portal
+dsh plugin --profile desktop add @lucasholik/dsh-portal
 ```
 
 On Windows or Linux, use the full path to the installed `dsh` executable instead, or add its directory to `PATH`.
 
-The bundle inserts one row, `dsh-portal`, with `listeners: []`. It therefore starts nothing until you configure a listener (D-004). Override that row by id in the profile's own patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
+The bundle inserts one row with id `dsh-portal` (the package name is scoped, but the row id is unchanged), with `listeners: []`. It therefore starts nothing until you configure a listener (D-004). Override that row by id in the profile's own patch layer, `$DSH_HOME/profiles/<profile>/cordis.patch.yml`:
 
 ```yaml
 - id: dsh-portal
@@ -61,6 +89,20 @@ The bundle inserts one row, `dsh-portal`, with `listeners: []`. It therefore sta
 ```
 
 A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
+
+### Boot the profile
+
+Open the Desktop app for the `desktop` profile. For a CLI profile, boot the profile you installed into by naming it with `--profile` and passing the web app's flags. The web app is the profile's default app, so this works without naming `web`:
+
+```sh
+dsh --profile portal --host 127.0.0.1 --port 0 --no-open
+```
+
+The Host prints a tokenised URL on a free port; use the part before `/?token=` as the origin. `--no-open` stops it opening a browser on the machine that runs it. Keep the Host on `--port 0`, which avoids the common case: when the listener binds the same address as the Host origin, its port must differ from the Host's GUI port, and activation otherwise fails with `listeners[0] targets the Host origin ...; the proxy cannot forward to itself`. Booting the Host on `--port 3088` while the example listener is on the same loopback address and port 3088 is exactly that case. A listener on a different address, for example the tailnet address, may reuse the Host's port. When a `tailscale serve` front or a bookmarked URL needs a stable port, set that port on the listener in the profile's `cordis.patch.yml` (the example above uses 3088), not on the Host.
+
+Do not add `web` after the profile name: `dsh --profile portal web --host ...` passes `web` to the app as an extra argument and is rejected. `dsh web` boots the shipped `web` profile without a custom profile, and `dsh --profile portal --help` shows the app flags that profile accepts. On Windows call the full path to `dsh`, or add its directory to `PATH`, as described above.
+
+The disposable-Host walkthrough under [Verifying against a real DSH web Host](#verifying-against-a-real-dsh-web-host) uses the same app flags; follow it only for the opt-in check, not to install.
 
 ### Restricting clients by source address
 
@@ -97,6 +139,40 @@ For a phone, the two usual setups are:
 - A loopback listener plus `tailscale serve --bg 3088`, which gives `https://<machine>.<tailnet>.ts.net` with a certificate Tailscale issues and renews.
 - A listener on the tailnet address, which gives `http://<tailnet-ip>:3088`. The traffic is encrypted by Tailscale, but the browser sees an insecure origin, so clipboard, notifications and PWA install are unavailable.
 
+## Compatibility
+
+The declared range is `engines.dsh: >=0.2.2-rc.5 <0.3.0`. Two jobs keep the matrix honest: the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, while a separate non-blocking `probe` job tracks the newest published 0.2.x and records its outcome without gating pull requests. The probe keeps a contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-020](docs/decisions.md#d-020-what-should-the-compatibility-job-assert-when-the-newest-dsh-breaks-the-host-contract)).
+
+| DSH version     | Status                                              | Evidence                                                                                                                                                                                                                  |
+| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0.2.2-rc.5`    | Declared, supported and tested green by the blocker | Default suite and Host smoke pass: `retry=ok status=ok proxy=ok`.                                                                                                                                                         |
+| `0.2.3-alpha.4` | Newest published 0.2.x, probed and incompatible     | Activation fails with the named `ctx.connection.authenticatedUrl` compatibility error. Its `ctx.connection` is a `HostConnectionHandle`, and the tokenised entry URL is now delivered by the `webserver/entry-url` event. |
+| DSH `0.3.x`     | Out of scope                                        | Outside `>=0.2.2-rc.5 <0.3.0`; not tested or claimed.                                                                                                                                                                     |
+
+The plugin does not work on `0.2.3-alpha.4`; supporting it needs a new decision and a new Host seam.
+
+## Versioning and releases
+
+The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch.
+
+The package is still `0.x`, so the usual semver promises are reduced on purpose:
+
+- A patch release, for example `0.2.1`, fixes a bug, a documentation error or a packaging mistake without changing the configuration shape, the listener behaviour or the declared DSH range.
+- A minor release, for example `0.2.0` or `0.3.0`, may change behaviour or the configuration shape. Under `0.x`, a breaking change is a minor release, not a major one.
+- A major release, `1.0.0` and later, is reserved for the point where the plugin interface and the declared DSH contract are stable enough to promise compatibility across releases.
+
+`engines.dsh` moves with the code, not with the package version. A release that widens or narrows the tested range is at least a minor release, and the compatibility evidence in the table above must exist before the range changes. The range stays a narrow tested range (D-007 and D-020).
+
+The release helper checks `main`, a clean tree and the gates, updates `package.json` and `package-lock.json` together, commits `Release X.Y.Z`, creates the annotated tag `vX.Y.Z`, pushes the branch and the tag, and stops before publishing. Run it from the repository root:
+
+```sh
+user-scripts/release.sh 0.2.0
+```
+
+On Windows use `user-scripts\release.bat 0.2.0`. A single leading `v` is accepted. Publishing is a deliberate manual step with your own npm login and 2FA, so the helper prints the exact `npm publish --access public` command and never runs it. The full checklist, the verification steps and the rollback and deprecation path are in [docs/RELEASING.md](docs/RELEASING.md).
+
+`dsh plugin add` installs through pnpm, so pnpm must be available on the machine that runs the install; the release helper itself does not use pnpm.
+
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual drop-in row has no card (D-005).
@@ -110,6 +186,8 @@ For a phone, the two usual setups are:
 ## Security
 
 A client that can reach a listener is the owner: it can run commands, read files and change settings. The listener is therefore the security boundary. Keep it on loopback behind a private proxy or VPN, restrict it with tailnet ACLs, and do not publish it to the internet.
+
+Read [docs/SECURITY.md](docs/SECURITY.md) before you expose a listener. It covers the threat model, the recommended loopback plus `tailscale serve` and direct tailnet setups, the known failure modes, incident response and per-platform walkthroughs for macOS, Windows and Linux. A least-privilege Tailscale policy sample is in [docs/tailscale-acl.example.json](docs/tailscale-acl.example.json).
 
 ## Verifying against a real DSH web Host
 
