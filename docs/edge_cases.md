@@ -296,6 +296,22 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: not handled by the repository, because this is a GitHub rule. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5 and 0.2.3-alpha.4, and the workflow is guarded by `test/workflow.test.mjs`; the first real dispatch is deferred to after the Phase 4 pull request merges, and is recorded as an open verification for the next session.
 
+### E-041. The current DSH contributes no tokenised entry URL
+
+**Situation**: on DSH 0.2.3 or 0.3, the token provider is absent, fails to load, or appends no entry for the Host origin when `webserver/entry-url` is emitted.
+
+**Expected behaviour**: activation or the first cookie exchange fails with a named `CompatibilityError` that names `webserver/entry-url`; the plugin never falls back to a tokenless URL or quietly proxies unauthenticated requests.
+
+**Status**: not handled; planned for Phase 5, Part 1. The resolver must prefer the legacy `ctx.connection.authenticatedUrl` when present, otherwise collect the event entries and select a non-empty URL, and otherwise fail closed.
+
+### E-042. The client settings slot moves again
+
+**Situation**: a future DSH removes `settings.section` or stops mounting `@deepseek-ai/dsh-client-ui-settings-general`.
+
+**Expected behaviour**: the panel registers in the successor slot or is reported missing; it never throws, blanks another settings page, or writes outside its component.
+
+**Status**: not handled; Phase 5, Part 2 moves the page to the stable `settings.section` slot and proves the slot exists on 0.3.0-rc.2. The client cannot report a missing slot to the Host log, so a future removal remains a compatibility risk covered by CI and the user's visual check.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched

@@ -1,7 +1,77 @@
-# Phase 4 plan: release
+# Phase 5 plan: DSH 0.2.3 and 0.3.x compatibility
 
-Phase 4 is complete and recorded in [completed_plan.md](completed_plan.md). All six parts are approved and committed on `phase-4-release`; pull request #6 (https://github.com/LucasHolik/dsh-portal/pull/6) is open for the owner's review and merge. No agent may merge it.
+Scope: support the newest published DeepSeek Harness line while keeping the tested 0.2.2-rc.5 floor. The installed Desktop app now runs `0.3.0-rc.2`, which is outside the declared `>=0.2.2-rc.5 <0.3.0` range. Releases `0.2.3-alpha.4` and `0.3.0-rc.2` removed `ctx.connection.authenticatedUrl` and deliver the tokenised entry URL through the `webserver/entry-url` event; they also removed the `settings.plugins.tab` client slot and the `@deepseek-ai/dsh-client-ui-settings-plugins` package. The plugin therefore needs two seams: a dual entry-URL resolver on the Host and a settings-page registration on the stable `settings.section` slot. No runtime dependency is added.
 
-The first public release of `@lucasholik/dsh-portal` is the owner's manual step: after the pull request merges, run the helper from [RELEASING.md](RELEASING.md) on `main` and publish with `npm publish --access public`. The real-Host `e2e.yml` workflow can only be dispatched from `main` after the merge (E-039); dispatch it once and record the run in [completed_plan.md](completed_plan.md).
+Decisions: D-021 (support strategy and declared range) and D-022 (first-release timing and version) are open in [decisions.md](decisions.md).
 
-No next phase is planned in [rough_plan.md](rough_plan.md). Remaining work is the owner's release, DSH 0.2.3 or 0.3.x support under a new decision (D-020), and the panel's visual check when a browser is available. No bug is open; E-003, E-014, E-017 and E-019 remain not handled and are documented in the README and [SECURITY.md](SECURITY.md).
+Status values: `todo`, `in progress`, `done`.
+
+## Phase baseline
+
+On 2026-12-14 after Phase 4 merged as `b182bbc`: `npm test` reports 228 tests, 227 pass, 0 fail, 1 opt-in end-to-end skip; `npm run lint` is clean over 49 files; `npm run format:check` is clean over 48; `npm run typecheck` is the D-001 placeholder; `git diff --check` is clean. Published DSH versions on the same date: `0.2.2-rc.5` (current floor), `0.2.3-alpha.4` (newest 0.2.x), `0.3.0-rc.2` (latest). No `0.3.0` final exists yet.
+
+## Part 1: Host entry-URL seam and declared range
+
+- **Complexity**: high (a changed Host contract, a version range, and fail-closed behaviour)
+- **Goal**: activation and cookie exchange work on both the legacy API and the current event seam, with a named failure when neither can produce a tokenised entry URL, and the declared range honestly covers the tested releases.
+- **Changes**:
+  - `src/compat.js`: replace the single `authenticatedUrl` probe with a resolver for the fixed origin. Prefer `ctx.connection.authenticatedUrl(origin)` when that method exists (0.2.2-rc.5). Otherwise emit `ctx.emit(ctx.webServer, 'webserver/entry-url', origin, entries)` and select a non-empty entry URL, preferring the `dsh web` entry that the token provider appends. Never log, store or attach the URL to an error; name the missing contract as `ctx.connection.authenticatedUrl` or `webserver/entry-url`.
+  - `src/index.js`: capture the origin and resolver once, pass the resolver to `createCookieSession`, and await the status route disposer, which returns a promise on 0.3. Keep every effect and listener disposal idempotent.
+  - `package.json`: widen `engines.dsh` to cover the tested releases (candidate `>=0.2.2-rc.5 <0.4.0`, verified against the DSH resolver; fall back to `^0.2.2-rc.5 || ^0.3.0-rc.2` if the 0.3 prerelease is not accepted), and raise `engines.node` to `^24.22.3 || >=26.13.1`, the DSH 0.2.3+ requirement. Do not change the package version in this part.
+  - `docs/edge_cases.md`: E-041 records the no-entry-URL failure.
+- **Tests**:
+  - `test/compat.test.mjs`: legacy context succeeds; event context succeeds and selects the `dsh web` entry; an empty event result fails with the named error; the tokenised URL is absent from every error and from the returned public data; an unsupported origin still fails.
+  - `test/index.test.mjs`: activation works with a legacy probe and with an event probe; a missing entry URL fails before an effect is registered; disposal awaits an asynchronous status route registration.
+  - `test/status.test.mjs` and `test/cookie.test.mjs`: add the asynchronous-disposer and resolver cases without weakening the existing assertions.
+- **Acceptance criteria**: a disposable Host on 0.2.2-rc.5 and on 0.3.0-rc.2 activates, exchanges the cookie and serves the GUI; a context with neither seam fails with a named `CompatibilityError`; no tokenised URL is logged or returned; `git diff` contains no new dependency.
+- **Existing tests affected**: `test/compat.test.mjs` (probe shape and range), `test/index.test.mjs` (probe integration and async disposal), `test/package.test.mjs` (the exact `engines.dsh` and `engines.node` strings). These are merged contracts; the user's approval is needed before they change. `test/cookie.test.mjs` and `test/status.test.mjs` gain cases but keep their existing assertions.
+- **Status**: todo
+- **Notes**: the event is `'webserver/entry-url'(baseUrl, entries)` with `{ label, url, open }` records appended synchronously; the token provider contributes `dsh web` with the signed URL. Emit it with the WebServer as `this`, as the 0.3.0 WebApp does. `ctx.webServer.getOrigin()` is unchanged. `ctx.connection.fetch.register` returns a disposer that resolves a promise in 0.3.
+
+## Part 2: Client status page on the current settings slot
+
+- **Complexity**: high (client manifest, slot migration and user-visible behaviour)
+- **Goal**: the read-only Portal listeners page appears under Settings on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2, and its copy names the correct location.
+- **Changes**:
+  - `src/client.js`: register the page in `settings.section` instead of `settings.plugins.tab`, using `{ name: 'settings.section', id: 'portal', order: 30, label: () => t('tab') }`; keep the locale registration and the read-only panel. Ignore the section owner's `close` and the standard props, which the panel does not use.
+  - `package.json`: replace `@deepseek-ai/dsh-client-ui-settings-plugins` in `dsh.client.inject` with `@deepseek-ai/dsh-client-ui-settings-general`, which declares `settings.section` on every supported release.
+  - `README.md`, `docs/DETAIL.md`, `docs/SECURITY.md`: name the page as Settings, Portal listeners (the page also appears on the Plugins page); remove the Built-in plugins path.
+  - `test/client.test.mjs` and `test/package.test.mjs`: update the slot name and inject array; keep all render, polling, stale, recovered, locale and disposal assertions.
+  - `docs/edge_cases.md`: E-042 records a future slot move.
+- **Tests**:
+  - `test/client.test.mjs`: registers and disposes the `settings.section` entry; renders the page without any owner or standard props; keeps the polling, abort, stale, recovered and locale-portability cases.
+  - `test/package.test.mjs`: the manifest injects `@deepseek-ai/dsh-client-ui-settings-general`, not the removed package.
+  - `test/docs.test.mjs`: the panel is described as read-only under Settings and the guide does not name the removed path.
+  - Static proof against the running 0.3.0-rc.2 client: `settings.section` is available and the registration binds; a served module check on a disposable 0.3 profile.
+- **Acceptance criteria**: the package injects only packages that both supported lines mount; the page registers in `settings.section`; the panel stays read-only and browser-free in the default suite; the client module still has no primitives import and no `document.body` write. The rendered appearance is confirmed by the user in the Desktop app when they can, and reported unverified otherwise.
+- **Existing tests affected**: `test/client.test.mjs` and `test/package.test.mjs`, because the slot name and the injected package change. The user's approval is needed. `test/docs.test.mjs` may gain an assertion but must keep the existing security checks.
+- **Status**: todo
+- **Notes**: 0.2.2-rc.5 still mounts `@deepseek-ai/dsh-client-ui-settings-plugins` and the `settings.plugins.tab` slot; 0.2.3-alpha.4 and 0.3.0-rc.2 do not. `settings.section` and `@deepseek-ai/dsh-client-ui-settings-general` are present on all three, so one registration covers the range. The slot owner renders the page under Settings and on the Plugins page. The client factory id stays the scoped package name and the locale namespace stays `dsh-portal`.
+
+## Part 3: Compatibility matrix, release evidence and 0.3.0
+
+- **Complexity**: standard
+- **Goal**: prove the plugin on the floor and the newest supported DSH, keep an out-of-range probe visible, update the user documentation, and prepare `0.3.0` for the owner's manual publish.
+- **Changes**:
+  - `user-scripts/host-smoke.mjs`: add a floor selector for `0.2.2-rc.5`, make `supported` select the newest release satisfying the new range, and make the probe select the newest published release outside it (today none; the newest 0.3.x when the range is held below 0.4.0). Extend the declarative range parser if the chosen range uses `||`.
+  - `.github/workflows/compat.yml`: blocking `supported` and `floor` jobs plus the non-gating probe; record each version and outcome in the job summary. `.github/workflows/e2e.yml`: install the newest supported release.
+  - `test/host-smoke.test.mjs` and `test/workflow.test.mjs`: cover the floor selector, the new range parsing, the two blocking jobs and the probe exception.
+  - `README.md`, `docs/DETAIL.md`, `docs/SECURITY.md`, `docs/RELEASING.md`: the compatibility table for 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2, the release version `0.3.0`, and the npm/pnpm install notes.
+  - Evidence: disposable-Host smoke on all three versions, `test/e2e.test.mjs` against 0.3.0-rc.2, `npm pack --dry-run` and `npm publish --dry-run`; no publish by an agent.
+- **Tests**: the helper and workflow tests above, plus the recorded disposable-Host and end-to-end evidence. The matrix result is recorded in the README and the phase retirement.
+- **Acceptance criteria**: the blocking jobs are green on the floor and the newest supported release; the probe records the newest out-of-range release without gating; all three versions pass install, listener, allowlist and status checks; the README states the declared range and every tested version; `engines.dsh` matches the evidence; no token appears in a log.
+- **Existing tests affected**: `test/host-smoke.test.mjs`, `test/workflow.test.mjs`, `test/package.test.mjs` (range) and possibly `test/docs.test.mjs` (compatibility copy). The user's approval is needed.
+- **Status**: todo
+- **Notes**: D-020's gating rule is replaced by D-021 when it closes. `0.3.0` is a minor release under the 0.x policy because it adds support for a new DSH line and moves the panel to a new settings page. If the owner publishes `0.2.0` before this phase, `0.3.0` remains the next minor; if not, `0.3.0` can be the first public release. The publish command stays `npm publish --access public`, run by the owner.
+
+## Phase verification
+
+For every part, run `npm test` quietly, `npm run lint`, `npm run format:check`, `npm run typecheck` and `git diff --check`. Keep the default suite fast and free of DSH, internet, browser and tailnet dependencies. CI is the only place that installs DSH or boots a Host. No existing test changes without the approval recorded here; every other part adds tests.
+
+After all three parts are approved, retire Phase 5 into `docs/completed_plan.md`, update the README and `ARCHITECTURE.md` for the released range and the settings page, reconcile the decisions, bugs and edge cases, and open a pull request to `main`. Do not merge it without the user's explicit approval.
+
+## Session plan and deferred items
+
+The session cap is three parts. Phase 5 fits one session. Model routing note: the harness exposes one route, `opencode-go/deepseek-v4.1-flash`, so every implementer and reviewer inherits the session model; Parts 1 and 2 are flagged high and still run on it. No unavailable model id is passed.
+
+Deferred beyond Phase 5: any `0.4.x` support needs a new decision and a new matrix; the panel's visual check needs the user's browser; E-003, E-014, E-017 and E-019 remain not handled and are documented.

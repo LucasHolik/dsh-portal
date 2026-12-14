@@ -23,3 +23,7 @@ Bind failures retry with back-off instead of breaking the Host boot, a status su
 ## Phase 4: Release (done)
 
 Publish the package, add continuous integration, document a compatibility matrix against DSH releases, and write the security guidance in full, including tailnet ACL examples. Done when an outside user can install and use it from the README alone.
+
+## Phase 5: DSH 0.2.3 and 0.3.x compatibility
+
+Keep the tested 0.2.2-rc.5 floor while adding the newer Host contract (the tokenised entry URL from `webserver/entry-url`) and the current settings slot (`settings.section`), widen `engines.dsh` and the compatibility matrix, and prepare `0.3.0` for the owner's manual publish. Done when the plugin activates, proxies and shows its read-only panel on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2, CI proves the floor and the newest supported release, and the README states the range and every tested version.

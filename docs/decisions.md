@@ -2,7 +2,39 @@
 
 ## Open
 
-None. The Phase 4 decisions D-014 to D-019 are closed below.
+### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
+
+**Question**: should the plugin keep the tested 0.2.2-rc.5 floor while adding the newer Host contract and settings slot, or move to the newer DSH line only?
+
+**Context**: the installed Desktop app runs `0.3.0-rc.2`, the newest published release on 2026-12-14. Releases `0.2.3-alpha.4` and `0.3.0-rc.2` removed `ctx.connection.authenticatedUrl` and deliver the tokenised entry URL through `webserver/entry-url`; they also removed the `settings.plugins.tab` client slot and the `@deepseek-ai/dsh-client-ui-settings-plugins` package. `0.2.2-rc.5` still uses both of the older surfaces. The stable replacements are the `webserver/entry-url` event and the `settings.section` slot with `@deepseek-ai/dsh-client-ui-settings-general`. The declared range `>=0.2.2-rc.5 <0.3.0` excludes the installed release.
+
+**Options**:
+
+- A. Add a dual Host resolver (legacy method or event) and move the panel to `settings.section`, keep the 0.2.2-rc.5 floor, widen `engines.dsh` to cover 0.3.x, and release `0.3.0`.
+- B. Support the 0.3.x line only and drop 0.2.2-rc.5, simplifying the Host and client code but abandoning the only currently tested release.
+- C. Maintain separate branches or packages per DSH line, keeping each range narrow at the cost of duplicate code and releases.
+
+**Recommendation**: A. One code line with two narrow seams is small, keeps the tested floor, and gives the installed Desktop release a supported path.
+
+**Decision**: pending the user's approval.
+
+### D-022. When is the first public release cut, and as which version?
+
+**Question**: should the owner publish `0.2.0` now, which supports only DSH 0.2.2-rc.5, or wait for Phase 5 and publish `0.3.0`, which also supports 0.2.3-alpha.4 and 0.3.0-rc.2?
+
+**Context**: `@lucasholik/dsh-portal` is not published. The release helper and [`docs/RELEASING.md`](RELEASING.md) are ready. A published `0.2.0` would install and work on 0.2.2-rc.5, including its panel, but `engines.dsh` would refuse the installed 0.3.0-rc.2. Phase 5 adds the newer support and moves the panel to the settings page that 0.2.3 and 0.3 require.
+
+**Options**:
+
+- A. Wait for Phase 5, then cut `0.3.0` as the first public release with the full tested range.
+- B. Publish `0.2.0` now for 0.2.2-rc.5 users, then `0.3.0` after Phase 5.
+- C. Publish `0.2.0` now and leave 0.3.x out of scope.
+
+**Recommendation**: A. It avoids publishing a version that cannot run on the owner's current Desktop release, and the first public version therefore matches the newest tested line.
+
+**Decision**: pending the user's approval.
+
+The Phase 4 decisions D-014 to D-020 are closed below.
 
 ## Closed
 
