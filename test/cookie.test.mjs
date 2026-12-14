@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer, request as httpRequest } from 'node:http'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { CompatibilityError } from '../src/compat.js'
 import { CookieExchangeError, createCookieSession } from '../src/cookie.js'
 
 const TOKEN = 'known-test-token-4f8c2'
@@ -230,6 +231,155 @@ test('requests the tokenised URL once and reuses the cookie while it is valid', 
   assert.equal(first, `${COOKIE_NAME}=session-1`)
   assert.equal(second, first)
   assert.equal(third, first)
+})
+
+test('resolves a fresh tokenised URL for each exchange', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  let calls = 0
+  const session = createCookieSession({
+    origin: origin.origin,
+    authenticatedUrl: (baseUrl) => {
+      calls += 1
+      return `${baseUrl}/?token=${TOKEN}-${calls}`
+    },
+  })
+
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  await session.refresh()
+
+  assert.equal(calls, 2)
+  assert.deepEqual(
+    origin.requests.map((request) => request.url),
+    [`/?token=${TOKEN}-1`, `/?token=${TOKEN}-2`],
+  )
+})
+
+test('a compatibility failure from the resolver rejects and the session can retry', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  let fail = true
+  const session = createCookieSession({
+    origin: origin.origin,
+    authenticatedUrl: (baseUrl) => {
+      if (fail) {
+        fail = false
+        throw new CompatibilityError('webserver/entry-url', 'did not provide a non-empty entry URL')
+      }
+      return `${baseUrl}/?token=${TOKEN}`
+    },
+  })
+
+  await assert.rejects(session.getCookieHeader(), (error) => {
+    assert.ok(error instanceof CompatibilityError)
+    assert.equal(error.name, 'CompatibilityError')
+    assert.equal(error.contract, 'webserver/entry-url')
+    assert.ok(!error.message.includes(TOKEN))
+    return true
+  })
+  assert.equal(origin.requests.length, 0)
+
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  assert.equal(origin.requests.length, 1)
+})
+
+test('awaits an asynchronous resolver for each exchange', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  let calls = 0
+  const session = createCookieSession({
+    origin: origin.origin,
+    authenticatedUrl: async (baseUrl) => {
+      calls += 1
+      await Promise.resolve()
+      return `${baseUrl}/?token=${TOKEN}-${calls}`
+    },
+  })
+
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  await session.refresh()
+
+  assert.equal(calls, 2)
+  assert.deepEqual(
+    origin.requests.map((request) => request.url),
+    [`/?token=${TOKEN}-1`, `/?token=${TOKEN}-2`],
+  )
+})
+
+test('an asynchronous compatibility failure rejects and the session can retry', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  let fail = true
+  const session = createCookieSession({
+    origin: origin.origin,
+    authenticatedUrl: async (baseUrl) => {
+      if (fail) {
+        fail = false
+        await Promise.resolve()
+        throw new CompatibilityError('webserver/entry-url', 'did not provide a non-empty entry URL')
+      }
+      return `${baseUrl}/?token=${TOKEN}`
+    },
+  })
+
+  await assert.rejects(session.getCookieHeader(), (error) => {
+    assert.ok(error instanceof CompatibilityError)
+    assert.equal(error.name, 'CompatibilityError')
+    assert.equal(error.contract, 'webserver/entry-url')
+    assert.ok(!error.message.includes(TOKEN))
+    return true
+  })
+  assert.equal(origin.requests.length, 0)
+
+  assert.equal(await session.getCookieHeader(), `${COOKIE_NAME}=session-1`)
+  assert.equal(origin.requests.length, 1)
+})
+
+test('an asynchronous resolver failure other than compatibility stays a CookieExchangeError', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  const session = createCookieSession({
+    origin: origin.origin,
+    authenticatedUrl: async () => {
+      await Promise.resolve()
+      throw new Error(`resolver failed with ${TOKEN}`)
+    },
+  })
+
+  await assert.rejects(session.getCookieHeader(), (error) => {
+    assert.ok(error instanceof CookieExchangeError)
+    assert.ok(!(error instanceof CompatibilityError))
+    assert.match(error.message, /authenticated URL could not be built/)
+    assert.ok(!error.message.includes(TOKEN))
+    return true
+  })
+  assert.equal(origin.requests.length, 0)
+})
+
+test('the exchange deadline bounds a pending resolver and starts no late exchange', async (t) => {
+  const origin = await startOrigin(t, (response, exchange) => respondWithCookie(response, exchange))
+  /** @type {(url: string) => void} */
+  let resolveResolver = () => {}
+  let resolverCalls = 0
+  const session = createCookieSession({
+    origin: origin.origin,
+    timeoutMs: 50,
+    authenticatedUrl: () => {
+      resolverCalls += 1
+      return new Promise((resolve) => {
+        resolveResolver = resolve
+      })
+    },
+  })
+
+  await assert.rejects(session.getCookieHeader(), (error) => {
+    assert.ok(error instanceof CookieExchangeError)
+    assert.match(error.message, /timed out after 50 ms/)
+    assert.ok(error.message.includes(origin.origin))
+    assert.ok(!error.message.includes(TOKEN))
+    return true
+  })
+  assert.equal(origin.requests.length, 0)
+  assert.equal(resolverCalls, 1)
+
+  resolveResolver(`${origin.origin}/?token=${TOKEN}`)
+  await delay(20)
+  assert.equal(origin.requests.length, 0, 'the timed-out resolver must not start a late request')
 })
 
 test('concurrent first calls share exactly one exchange', async (t) => {

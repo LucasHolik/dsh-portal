@@ -16,6 +16,18 @@
 
 ## Fixed
 
+### B-009. Activation probed `webserver/entry-url` before the 0.3 token provider registered its listener
+
+**Description**: on DSH 0.3.0-rc.2, Part 1 attempt 1 emitted `webserver/entry-url` during activation and threw `CompatibilityError` because the token provider registers its listener at the end of its asynchronous apply; the plugin failed to activate even though the provider was present. `0.2.2-rc.5` was unaffected.
+
+**Steps to reproduce**: install the attempt 1 checkout into a disposable profile on `0.3.0-rc.2` and boot the Host; activation fails with `webserver/entry-url did not provide a non-empty entry URL`.
+
+**Severity**: high (blocked activation on `0.3.0-rc.2`; fixed before the part committed, no data loss)
+
+**Location**: `src/compat.js`, entry-URL resolution at activation
+
+**Status**: fixed before Part 1 committed. The event resolver is lazy at the first cookie exchange, waits for the Host loader to settle and retries the emit once, and fails closed only if no entry arrives; the exchange deadline bounds the wait. Regression tests: `waits for the loader and emits webserver/entry-url once more` and `fails at resolver call time when webserver/entry-url contributes no usable entry URL` in `test/compat.test.mjs`, `resolves webserver/entry-url lazily after the loader settles at the first exchange` and `fails activation before any effect when neither entry-URL seam exists` in `test/index.test.mjs`; disposable-Host smoke passes on `0.2.2-rc.5` and `0.3.0-rc.2` (E-043).
+
 ### B-006. A recovered listener read as broken and a failed refresh blanked a good snapshot
 
 **Description**: the status panel painted a `listening` listener's retained last error in red under "Last error", so a listener that had recovered still looked broken. A single failed poll or `404` replaced a good snapshot with the "portal is not active" copy, which is false for a transient blip and offered no next step.

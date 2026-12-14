@@ -41,16 +41,17 @@ const STATUS_PATH = '/api/dsh-portal/status'
 
 /**
  * @typedef {object} PortalFetchRegistry
- * @property {(route: PortalFetchRoute) => () => void} register
- *   Registers one route and returns its disposer.
+ * @property {(route: PortalFetchRoute) => (() => void | Promise<void>)} register
+ *   Registers one route and returns its disposer, which may be asynchronous.
  */
 
 /**
  * @typedef {object} PortalContext
- * @property {(callback: () => () => void, name?: string) => unknown} effect
+ * @property {(callback: () => (() => void | Promise<void>), name?: string) => unknown} effect
  * @property {PortalLogger} [logger]
  * @property {{ getOrigin: () => string }} webServer Host web server service.
- * @property {{ authenticatedUrl: (url: string) => string, fetch?: PortalFetchRegistry }} connection Host connection service.
+ * @property {{ authenticatedUrl?: (url: string) => string, fetch?: PortalFetchRegistry }} connection Host connection service.
+ * @property {(thisArg: unknown, event: string, ...args: unknown[]) => void} [emit] Host event emitter.
  */
 
 /**
@@ -91,9 +92,10 @@ export function apply(ctx, config, tuning = {}) {
   const { listeners } = resolveConfig(config)
   if (listeners.length === 0) return
 
-  // The probe captures the origin, so every later step and every retry uses
-  // the same value even if the Host changes its mind in the meantime.
-  const origin = probeCompatibility(ctx)
+  // The probe captures the origin and its resolver once, so every later step
+  // and every retry uses the same values even if the Host changes its mind in
+  // the meantime.
+  const { origin, resolveEntryUrl } = probeCompatibility(ctx)
   rejectSelfProxy(listeners, origin)
 
   // Read and validate the TLS pair once per listener, before the first server
@@ -107,7 +109,7 @@ export function apply(ctx, config, tuning = {}) {
 
   const session = createCookieSession({
     origin,
-    authenticatedUrl: (url) => ctx.connection.authenticatedUrl(url),
+    authenticatedUrl: resolveEntryUrl,
   })
   const proxyHandler = createProxyHandler({ origin, session })
   const upgrade = createUpgradeHandler({ origin, session })
@@ -144,15 +146,32 @@ export function apply(ctx, config, tuning = {}) {
     // The panel reads this route from a browser on the same origin. The body is
     // the supervisor's token-free snapshot and is never cached.
     const unregisterStatus = registerStatusRoute(ctx, () => supervisor.status())
+    /** @type {Promise<void> | null} */
+    let disposal = null
 
     return () => {
+      if (disposal !== null) return disposal
+
       // Upgraded sockets are no longer tracked by the HTTP server, so the
       // relay and the denial tracker must release them before the listeners
-      // close.
+      // close. The status disposer may return a promise on 0.3; start it now,
+      // close the listeners synchronously, then await it without letting a
+      // rejection interrupt the rest of the disposal.
       upgrade.close()
       deniedUpgrades.close()
-      unregisterStatus?.()
+      let statusDisposal
+      try {
+        statusDisposal = unregisterStatus?.()
+      } catch {
+        statusDisposal = undefined
+      }
       supervisor.close()
+
+      disposal = Promise.resolve(statusDisposal).then(
+        () => undefined,
+        () => undefined,
+      )
+      return disposal
     }
   }, 'dsh-portal.listeners')
 }
@@ -164,7 +183,7 @@ export function apply(ctx, config, tuning = {}) {
  *
  * @param {PortalContext} ctx
  * @param {() => import('./listener.js').ListenerStatus[]} status
- * @returns {(() => void) | null} Route disposer, or null when the seam is absent.
+ * @returns {(() => void | Promise<void>) | null} Route disposer, or null when the seam is absent.
  */
 function registerStatusRoute(ctx, status) {
   if (typeof ctx.connection?.fetch?.register !== 'function') return null

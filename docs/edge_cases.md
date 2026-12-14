@@ -278,7 +278,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin refuses to activate with a named compatibility error, the declared range excludes that release, and the compatibility probe records the break without gating pull requests.
 
-**Status**: handled by `src/compat.js` (the named `CompatibilityError`), the blocking `supported` job and the non-gating `probe` job in `.github/workflows/compat.yml`, and the README matrix (D-020). Not repaired: supporting `0.2.3` needs a new decision and a seam on `webserver/entry-url`; `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`.
+**Status**: repaired in Phase 5, Part 1. `src/compat.js` now prefers `ctx.connection.authenticatedUrl` when present and otherwise resolves the tokenised entry URL from `webserver/entry-url`, lazily at the first exchange for DSH 0.3 (E-041, E-043). The declared range is now `>=0.2.2-rc.5 <0.4.0`; the compatibility workflow jobs that prove the floor, the newest supported release and the out-of-range probe land in Part 3.
 
 ### E-038. The CI runner has no pnpm, so the bundle install falls back
 
@@ -302,7 +302,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: activation or the first cookie exchange fails with a named `CompatibilityError` that names `webserver/entry-url`; the plugin never falls back to a tokenless URL or quietly proxies unauthenticated requests.
 
-**Status**: not handled; planned for Phase 5, Part 1. The resolver must prefer the legacy `ctx.connection.authenticatedUrl` when present, otherwise collect the event entries and select a non-empty URL, and otherwise fail closed.
+**Status**: handled by `src/compat.js` and `src/cookie.js` (Phase 5, Part 1). Legacy `ctx.connection.authenticatedUrl` is preferred; otherwise the resolver emits `webserver/entry-url`, selects a non-empty entry preferring `dsh web`, waits for the loader and emits once more, and fails closed with a `CompatibilityError` naming `webserver/entry-url` when no entry arrives. The cookie exchange deadline bounds the wait, and a compatibility failure is answered `503` on both the HTTP and upgrade paths. Tests: `fails at resolver call time when webserver/entry-url contributes no usable entry URL`, `fails when the webserver/entry-url emitter throws without leaking a tokenised URL` and `waits for the loader and emits webserver/entry-url once more` in `test/compat.test.mjs`; `fails activation before any effect when neither entry-URL seam exists` and `resolves webserver/entry-url lazily after the loader settles at the first exchange` in `test/index.test.mjs`; `a compatibility failure from the resolver rejects and the session can retry`, `an asynchronous compatibility failure rejects and the session can retry` and `the exchange deadline bounds a pending resolver and starts no late exchange` in `test/cookie.test.mjs`; `answers 503 when the resolver reports a compatibility failure` in `test/proxy.test.mjs` and `test/upgrade.test.mjs`. Disposable-Host smoke passed on 0.2.2-rc.5 and 0.3.0-rc.2. The tokenised URL is proved once when available and never logged, stored or attached to an error.
 
 ### E-042. The client settings slot moves again
 
@@ -311,6 +311,22 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the panel registers in the successor slot or is reported missing; it never throws, blanks another settings page, or writes outside its component.
 
 **Status**: not handled; Phase 5, Part 2 moves the page to the stable `settings.section` slot and proves the slot exists on 0.3.0-rc.2. The client cannot report a missing slot to the Host log, so a future removal remains a compatibility risk covered by CI and the user's visual check.
+
+### E-043. The 0.3 token provider registers its entry-URL listener after plugin activation
+
+**Situation**: DSH 0.3's `@deepseek-ai/dsh-host-authentication-token` registers its `ctx.on('webserver/entry-url', ...)` listener near the end of its asynchronous apply, so a plugin activated earlier sees the event return no entries.
+
+**Expected behaviour**: activation succeeds once a structural seam exists, the event resolver runs lazily at the first cookie exchange, and a genuine absence still fails closed with a named `CompatibilityError` naming `webserver/entry-url` instead of proxying without a token.
+
+**Status**: handled by the lazy event resolver and loader wait in `src/compat.js`, with the exchange deadline in `src/cookie.js`; covered by `waits for the loader and emits webserver/entry-url once more` in `test/compat.test.mjs` and `resolves webserver/entry-url lazily after the loader settles at the first exchange` in `test/index.test.mjs`. Attempt 1 failed the disposable-Host smoke on 0.3.0-rc.2 before this fix; attempt 2 passed the smoke on 0.2.2-rc.5 and 0.3.0-rc.2.
+
+### E-044. A future non-`dsh web` entry provider contributes a tokenless URL
+
+**Situation**: the resolver accepts the first non-empty `webserver/entry-url` entry when no `dsh web` entry is present. Today only the token provider listens.
+
+**Expected behaviour**: the plugin never proxies without an owner cookie; a non-token entry URL makes the exchange fail closed rather than opening access.
+
+**Status**: not handled beyond fail-closed exchange, recorded from the Part 1 review. The resolver still prefers `dsh web`; if a future DSH release adds another entry provider, the selection rule needs a new decision.
 
 ## Operations
 

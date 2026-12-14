@@ -42,7 +42,7 @@ test('selects the newest published 0.2.x release, pre-releases included', () => 
 })
 
 test('selects the newest published DSH that satisfies the declared range', () => {
-  assert.equal(readDshRange(), '>=0.2.2-rc.5 <0.3.0', 'the helper reads a different declaration')
+  assert.equal(readDshRange(), '>=0.2.2-rc.5 <0.4.0', 'the helper reads a different declaration')
 
   const published = [
     '0.1.9',

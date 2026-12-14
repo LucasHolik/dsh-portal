@@ -1,5 +1,6 @@
 import { request as httpRequest, STATUS_CODES } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { CompatibilityError } from './compat.js'
 import { CookieExchangeError } from './cookie.js'
 import { rewriteRequestHeaders } from './proxy.js'
 
@@ -194,7 +195,7 @@ export function createUpgradeHandler({ origin, session }) {
     } catch (error) {
       conclude()
       if (clientAborted) return
-      if (error instanceof CookieExchangeError) {
+      if (error instanceof CookieExchangeError || error instanceof CompatibilityError) {
         answer(socket, 503, 'the owner cookie is unavailable')
       } else {
         answer(socket, 502, 'the origin is unreachable')
