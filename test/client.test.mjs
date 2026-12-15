@@ -866,6 +866,10 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
     'tab',
     'title',
     'intro',
+    'helpTitle',
+    'helpMachine',
+    'helpAddress',
+    'helpAccess',
     'refresh',
     'refreshing',
     'loading',
@@ -1028,6 +1032,43 @@ test('falls back to the inline English dictionary when the slot injects no t', a
       "Listener changes are saved to the profile's configuration and restart the Portal; without a configuration editor, edit cordis.patch.yml and reload the Host.",
     )
     assert.equal(textOf(find(tree, (element) => element.type === 'button')), 'Refresh')
+  } finally {
+    panel.restore()
+  }
+})
+
+test('shows the compact listener help on the page in read-only and edit mode', async () => {
+  const router = createScriptedFetch({
+    config: { listeners: [{ address: '127.0.0.1', port: 3088 }], canEdit: true },
+    status: [{ address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }],
+  })
+  const panel = await mountPanel({ fetch: router.handler })
+  try {
+    await flush()
+    const expected = {
+      title: 'How listeners work',
+      paragraphs: [
+        'A listener is an address and port on this machine that serves the running DeepSeek Harness GUI. Other devices connect to it with a browser.',
+        'Enter an address on this machine, not the phone or other client: 127.0.0.1 for tailscale serve, a tailnet address, or a LAN address.',
+        'Anyone who can reach a listener has owner access, so keep it on loopback or a private network. With no allow rules every address that can reach the port is allowed; rules are IPv4 or IPv6 addresses or CIDRs, and behind tailscale serve every client appears as 127.0.0.1, so use tailnet ACLs.',
+      ],
+    }
+    const assertHelp = () => {
+      const help = find(panel.renderer.tree, hasClass('dsh-portal-help'))
+      assert.ok(help, 'the page should render the listener help block')
+      assert.equal(textOf(find(help, hasClass('dsh-portal-help-title'))), expected.title)
+      assert.deepEqual(
+        findAll(help, hasClass('dsh-portal-help-text')).map(textOf),
+        expected.paragraphs,
+        'the help block should render the machine, address, access and allow-rule guidance',
+      )
+    }
+
+    assertHelp()
+    clickButton(panel.renderer.tree, 'Edit listeners')
+    await flush()
+    assert.ok(find(panel.renderer.tree, hasClass('dsh-portal-editor')))
+    assertHelp()
   } finally {
     panel.restore()
   }
@@ -1869,6 +1910,46 @@ test('enters edit mode with a loading state and renders the labelled listener fo
         'every input should have a label',
       )
     }
+  } finally {
+    panel.restore()
+  }
+})
+
+test('shows the address hint in the edit form and keeps the Address input labelled', async () => {
+  const router = createScriptedFetch({
+    config: { listeners: [{ address: '127.0.0.1', port: 3088 }], canEdit: true },
+    status: [{ address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }],
+  })
+  const panel = await mountPanel({ fetch: router.handler })
+  try {
+    await flush()
+    clickButton(panel.renderer.tree, 'Edit listeners')
+    await flush()
+    const fieldset = fieldsetByLegend(panel.renderer.tree, 'Listener 1')
+    assert.ok(fieldset, 'the edit form should render the listener fieldset')
+    const address = inputByLabel(fieldset, 'Address')
+    const field = find(
+      fieldset,
+      (element) =>
+        element.type === 'div' &&
+        typeof element.props.className === 'string' &&
+        element.props.className.split(' ').includes('dsh-portal-field') &&
+        find(element, (child) => child.type === 'input' && child.props.id === address.props.id) !==
+          null,
+    )
+    assert.ok(field, 'the Address input should sit inside its own field wrapper')
+    const label = find(field, (element) => element.type === 'label')
+    assert.ok(label, 'the Address field should render a label')
+    assert.equal(textOf(label), 'Address')
+    assert.equal(
+      label.props.htmlFor,
+      address.props.id,
+      'the label should stay associated with the input',
+    )
+    assert.equal(
+      textOf(find(field, hasClass('dsh-portal-field-hint'))),
+      'An address on this machine, for example 127.0.0.1, a tailnet address or a LAN address.',
+    )
   } finally {
     panel.restore()
   }
@@ -2912,6 +2993,7 @@ test('adds every editor string to the English dictionary and renders the form th
     'close',
     'listenerHeading',
     'fieldAddress',
+    'fieldAddressHint',
     'fieldPort',
     'allowHint',
     'addRule',

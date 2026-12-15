@@ -23,6 +23,23 @@ function section(markdown, heading) {
 }
 
 /**
+ * Return the body of a third-level section, without the next heading.
+ *
+ * @param {string} markdown
+ * @param {string} heading
+ * @returns {string}
+ */
+function subsection(markdown, heading) {
+  const start = markdown.indexOf(`### ${heading}\n`)
+  assert.notEqual(start, -1, `the README has no "${heading}" subsection`)
+  const ends = [markdown.indexOf('\n### ', start + 1), markdown.indexOf('\n## ', start + 1)].filter(
+    (index) => index !== -1,
+  )
+  const end = ends.length === 0 ? -1 : Math.min(...ends)
+  return markdown.slice(start, end === -1 ? undefined : end)
+}
+
+/**
  * Collapse Markdown whitespace so an assertion does not depend on where the
  * prose wraps.
  *
@@ -48,6 +65,7 @@ function shellCommands(markdown) {
 
 const installSection = section(readme, installHeading)
 const installCommands = shellCommands(installSection)
+const localCheckoutSection = subsection(readme, 'Try the local checkout')
 
 test('documents that a profile must contain the web app and how a CLI-only user creates one', () => {
   assert.match(
@@ -150,6 +168,107 @@ test('says the desktop profile is managed by the Desktop app', () => {
     /managed exclusively by the Electron application/,
     'the README does not record the refused desktop bootstrap',
   )
+})
+
+test('documents trying the local checkout through the install script and its review steps', () => {
+  assert.match(
+    localCheckoutSection,
+    /user-scripts\/install-local\.sh/,
+    'the README does not name the POSIX local-checkout install script',
+  )
+  assert.match(
+    localCheckoutSection,
+    /user-scripts\\install-local\.bat/,
+    'the README does not name the Windows local-checkout install script',
+  )
+  assert.match(
+    localCheckoutSection,
+    /defaults to the `desktop` profile/,
+    'the README does not say the local install defaults to the desktop profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /accepts `--profile <name>`/,
+    'the README does not say the local install accepts a custom profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /runs `dsh plugin --profile <name> add <checkout>`/,
+    'the README does not show the plugin add command the script runs',
+  )
+  assert.match(
+    localCheckoutSection,
+    /verifies the composed profile contains the `dsh-portal` row/,
+    'the README does not say the local install verifies the composed profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /Pass `--dsh <path>` or `--dsh-prefix <dir>`/,
+    'the README does not show how to point the script at a non-PATH DSH',
+  )
+  assert.match(
+    localCheckoutSection,
+    /warns that the Desktop app must be fully quit before a CLI install into the `desktop` profile/,
+    'the README does not record the desktop quit requirement for the local install',
+  )
+  assert.match(
+    localCheckoutSection,
+    /open Settings, then Portal listeners/,
+    'the README does not direct the reader to Settings then Portal listeners',
+  )
+  assert.match(
+    localCheckoutSection,
+    /also appears on the Plugins page/,
+    'the README does not say the page also appears on the Plugins page',
+  )
+  assert.match(
+    localCheckoutSection,
+    /Select Edit listeners to open the form/,
+    'the README does not say to select Edit listeners to open the form',
+  )
+  assert.match(
+    localCheckoutSection,
+    /The compact indicator appears beneath the chat composer in a session/,
+    'the README does not place the composer indicator in a session',
+  )
+  assert.match(
+    localCheckoutSection,
+    /The installed bundle links to this checkout/,
+    'the README does not say the installed bundle links to the checkout',
+  )
+  assert.match(
+    localCheckoutSection,
+    /later source changes load on the next app or Host reload/,
+    'the README does not say when source changes load from the linked checkout',
+  )
+})
+
+test('explains how a listener works and the limits of the local helper', () => {
+  const listenerSection = flat(subsection(readme, 'How a listener works'))
+
+  for (const phrase of [
+    'The plugin runs inside the DeepSeek Harness Host on this machine',
+    'A listener is an address and port on this machine that serves the already-running GUI',
+    'Your phone or another computer is only the browser client',
+    'The default `listeners: []` starts no listener and exposes nothing',
+    "**Address**: an address that belongs to this machine: `127.0.0.1` for use with `tailscale serve`, the machine's tailnet address, or a LAN address. Do not enter the phone's or client's address.",
+    'With no rules, every address that can reach the port is allowed',
+    'Each rule is an IPv4 or IPv6 literal or CIDR',
+    'Behind `tailscale serve`, every client appears as `127.0.0.1`, so use tailnet ACLs instead',
+    'any client that can reach it has owner-level access to this machine',
+    'Keep it on loopback or a private network',
+  ]) {
+    assert.ok(listenerSection.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
+
+  const local = flat(localCheckoutSection)
+  for (const phrase of [
+    'The helper only installs the bundle and verifies the profile',
+    'It does not start DSH, create a listener or write profile files',
+    'A custom profile must already contain the web app',
+  ]) {
+    assert.ok(local.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
 })
 
 test('documents the named-profile boot command with the web app flags', () => {

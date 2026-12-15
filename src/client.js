@@ -36,6 +36,13 @@ window.__ModuleLoader__.load({
       tab: 'Portal listeners',
       title: 'Portal listeners',
       intro: "View this plugin's listeners and who may reach them, or edit the configuration.",
+      helpTitle: 'How listeners work',
+      helpMachine:
+        'A listener is an address and port on this machine that serves the running DeepSeek Harness GUI. Other devices connect to it with a browser.',
+      helpAddress:
+        'Enter an address on this machine, not the phone or other client: 127.0.0.1 for tailscale serve, a tailnet address, or a LAN address.',
+      helpAccess:
+        'Anyone who can reach a listener has owner access, so keep it on loopback or a private network. With no allow rules every address that can reach the port is allowed; rules are IPv4 or IPv6 addresses or CIDRs, and behind tailscale serve every client appears as 127.0.0.1, so use tailnet ACLs.',
       refresh: 'Refresh',
       refreshing: 'Refreshing',
       loading: 'Loading listener status...',
@@ -96,6 +103,8 @@ window.__ModuleLoader__.load({
       close: 'Close',
       listenerHeading: 'Listener',
       fieldAddress: 'Address',
+      fieldAddressHint:
+        'An address on this machine, for example 127.0.0.1, a tailnet address or a LAN address.',
       fieldPort: 'Port',
       allowHint:
         'Addresses or CIDRs that may reach this listener. With no rules, every address is allowed.',
@@ -260,6 +269,32 @@ window.__ModuleLoader__.load({
         font-size: 13px;
         line-height: 20px;
         color: var(--dsw-alias-label-tertiary);
+        overflow-wrap: anywhere;
+      }
+      .dsh-portal-help {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+        margin: 0;
+        padding: 10px 12px;
+        border: 0.5px solid var(--dsw-alias-border-l2);
+        border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-1);
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .dsh-portal-help-title {
+        margin: 0;
+        color: var(--dsw-alias-label-primary);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 20px;
+        overflow-wrap: anywhere;
+      }
+      .dsh-portal-help-text {
+        margin: 0;
         overflow-wrap: anywhere;
       }
       .dsh-portal-message-error {
@@ -670,6 +705,9 @@ window.__ModuleLoader__.load({
           flex-basis: 100%;
         }
         .dsh-portal-editor {
+          padding: 10px;
+        }
+        .dsh-portal-help {
           padding: 10px;
         }
       }
@@ -2615,6 +2653,7 @@ window.__ModuleLoader__.load({
                   onChange: (event) => updateListener(index, { address: event.target.value }),
                   error: addressError,
                   disabled: edit.saving,
+                  hint: t('fieldAddressHint'),
                   inputRef: fieldRef(rowFieldKey(row, 'address')),
                   wide: true,
                 }),
@@ -3110,6 +3149,14 @@ window.__ModuleLoader__.load({
           React.createElement('div', { className: 'dsh-portal-header-actions' }, actions),
         ),
         React.createElement('p', { className: 'dsh-portal-intro' }, t('intro')),
+        React.createElement(
+          'aside',
+          { className: 'dsh-portal-help' },
+          React.createElement('h3', { className: 'dsh-portal-help-title' }, t('helpTitle')),
+          React.createElement('p', { className: 'dsh-portal-help-text' }, t('helpMachine')),
+          React.createElement('p', { className: 'dsh-portal-help-text' }, t('helpAddress')),
+          React.createElement('p', { className: 'dsh-portal-help-text' }, t('helpAccess')),
+        ),
         React.createElement('p', { className: 'dsh-portal-live', role: 'status' }, liveMessage),
         renderEditor(),
         body,

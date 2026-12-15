@@ -91,6 +91,33 @@ The bundle inserts one row with id `dsh-portal` (the package name is scoped, but
 
 A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
 
+### Try the local checkout
+
+To check a checkout before merging, install the local package into the profile you use. Inside the Desktop app, **Plugins** > **Add plugin** installs a local directory. For a terminal install, fully quit the Desktop app and run:
+
+```sh
+user-scripts/install-local.sh
+```
+
+On Windows use `user-scripts\install-local.bat`. The script defaults to the `desktop` profile, accepts `--profile <name>` for a custom profile, runs `dsh plugin --profile <name> add <checkout>`, verifies the composed profile contains the `dsh-portal` row, and never writes the profile files itself. Pass `--dsh <path>` or `--dsh-prefix <dir>` if `dsh` is not on `PATH`. It warns that the Desktop app must be fully quit before a CLI install into the `desktop` profile.
+
+With the plugin installed and the app or profile reloaded, open Settings, then Portal listeners. The page also appears on the Plugins page. Select Edit listeners to open the form; with the default empty configuration it shows no listeners and lets you add the first one. The compact indicator appears beneath the chat composer in a session. The installed bundle links to this checkout, so later source changes load on the next app or Host reload.
+
+The helper only installs the bundle and verifies the profile. It does not start DSH, create a listener or write profile files. A custom profile must already contain the web app; bootstrap it from the shipped web template first as described above, because a bare profile has no GUI for a listener to serve.
+
+### How a listener works
+
+The plugin runs inside the DeepSeek Harness Host on this machine. A listener is an address and port on this machine that serves the already-running GUI. Your phone or another computer is only the browser client: it connects to this machine's address, not the other way round.
+
+The default `listeners: []` starts no listener and exposes nothing. To add one, open Settings, then Portal listeners (the page also appears on the Plugins page), select Edit listeners, choose Add listener, and fill in:
+
+- **Address**: an address that belongs to this machine: `127.0.0.1` for use with `tailscale serve`, the machine's tailnet address, or a LAN address. Do not enter the phone's or client's address.
+- **Port**: a free port on this machine. Keep the Host on `--port 0`; choose the listener port freely, but it must differ from the Host GUI port when the address is the same.
+- **Allow** (optional): source addresses or CIDRs that may connect. With no rules, every address that can reach the port is allowed. Each rule is an IPv4 or IPv6 literal or CIDR and is matched per family. Only the socket's remote address is checked, never a forwarding header. Behind `tailscale serve`, every client appears as `127.0.0.1`, so use tailnet ACLs instead.
+- **TLS** (optional): Host paths to a PEM certificate chain and its matching private key.
+
+Saving restarts the plugin; clients on the listener briefly disconnect and reconnect. A listener has no login of its own: any client that can reach it has owner-level access to this machine. Keep it on loopback or a private network. The full model and safe setups are in [docs/SECURITY.md](docs/SECURITY.md).
+
 ### Boot the profile
 
 Open the Desktop app for the `desktop` profile. For a CLI profile, boot the profile you installed into by naming it with `--profile` and passing the web app's flags. The web app is the profile's default app, so this works without naming `web`:
