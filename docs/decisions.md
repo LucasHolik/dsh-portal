@@ -27,7 +27,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation planned in Phase 6 after the plan is approved.
+**Status**: decided; implemented in Phase 6 Parts 1 and 3. The configuration route sits on the existing `/api` bridge beside the status route, `src/editor.js` wraps the optional `configEditor`, and the Settings page has an explicit Edit mode. Source-level tests pass; the live editor, home-patch and restart sequence on each release is proved in Part 4.
 
 ### D-024. On save, should the plugin restart and reconnect or reconcile listeners live?
 
@@ -49,7 +49,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation planned in Phase 6 after the plan is approved.
+**Status**: decided; implemented in Phase 6 Parts 1 and 3. Listener fields stay ordinary, a changed save goes through `configEditor.edit`, and the form shows the restart through the shared restarting state. The live restart sequence is proved in Part 4.
 
 ### D-025. Should the status and configuration routes exist while no listener is configured?
 
@@ -71,7 +71,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation planned in Phase 6 after the plan is approved.
+**Status**: decided; implemented in Phase 6 Part 1. With the Fetch seam the empty configuration registers the effect and both routes, starts no listener, proxy, cookie session or TLS read, and checks the Host contract before the first save; without the seam it stays no-effect.
 
 ### D-026. What should the composer presence indicator show, and can it open Settings?
 
@@ -94,7 +94,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation planned in Phase 6 after the plan is approved.
+**Status**: decided; implemented in Phase 6 Part 2. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store; the rendered indicator is checked in Part 4.
 
 ### D-027. Should the declared DSH compatibility range change for these features?
 
@@ -117,7 +117,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation and real-Host proof planned in Phase 6 after the plan is approved.
+**Status**: decided; implementation in progress in Phase 6. `engines.dsh` stays `>=0.2.2-rc.5 <0.4.0`, and the editor and composer dock are optional checks from Parts 1 and 2. The real-Host proof on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2 is Part 4.
 
 ### D-028. Which version should this phase be released as?
 

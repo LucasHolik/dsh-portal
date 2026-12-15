@@ -186,6 +186,8 @@ The owner's approval of the plan includes the listed changes to existing tests. 
 
 **Existing tests affected**: `test/docs.test.mjs`, `test/readme.test.mjs`, `test/workflow.test.mjs`, `test/host-smoke.test.mjs`; `test/package.test.mjs` only if the manifest, version or shipped file list changes.
 
+**Notes from Parts 1 to 3**: the session stopped after three completed parts; Part 4 starts in a fresh session. The suite is 307 tests: 306 pass, 1 opt-in skip. The editor classifies overridden, conflict and activation failures from DSH message wording, so the disposable-Host checks must confirm the wording on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2. E-065 records a recovery tick that may arrive before the old instance is disposed. The live edit and restart sequence, the home-patch branch, the indicator module and slot registration in the served page, and the rendered page in light and dark themes and at 390 px remain unverified until Part 4 and the owner's visual check.
+
 **Status**: todo
 
 ## Retirement
