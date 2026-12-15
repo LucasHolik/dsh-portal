@@ -79,10 +79,8 @@ function createRenderer() {
   const instances = new Map()
   /** @type {{ hook: any, callback: () => (() => void) | void }[]} */
   const queued = []
-  /** @type {{ Component: Function, props: Record<string, unknown> } | null} */
-  let root = null
-  /** @type {unknown} */
-  let tree = null
+  /** @type {{ Component: Function, props: Record<string, unknown>, tree: unknown }[]} */
+  const roots = []
   /** @type {any} */
   let current = null
   let scheduled = false
@@ -201,8 +199,10 @@ function createRenderer() {
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      if (root === null) return
-      tree = renderNode(react.createElement(root.Component, root.props))
+      if (roots.length === 0) return
+      for (const entry of roots) {
+        entry.tree = renderNode(react.createElement(entry.Component, entry.props))
+      }
       runEffects()
     })
   }
@@ -214,14 +214,42 @@ function createRenderer() {
      * @param {Record<string, unknown>} [props]
      */
     mount(Component, props = {}) {
-      root = { Component, props }
-      tree = renderNode(react.createElement(Component, props))
+      const entry = { Component, props, tree: null }
+      roots.push(entry)
+      entry.tree = renderNode(react.createElement(Component, props))
       runEffects()
-      return tree
+      return entry.tree
     },
     /** @returns {unknown} */
     get tree() {
-      return tree
+      return roots[0]?.tree ?? null
+    },
+    /** @returns {unknown[]} */
+    get trees() {
+      return roots.map((entry) => entry.tree)
+    },
+    /**
+     * Mount entries keep their own hooks, so one consumer can leave while the
+     * other stays mounted and polling.
+     *
+     * @param {Function} Component
+     * @returns {boolean}
+     */
+    unmountComponent(Component) {
+      const index = roots.findIndex((entry) => entry.Component === Component)
+      if (index === -1) return false
+      roots.splice(index, 1)
+      const instance = instances.get(Component)
+      if (instance !== undefined) {
+        instance.unmounted = true
+        for (const hook of instance.hooks) {
+          if (hook !== null && typeof hook === 'object' && typeof hook.cleanup === 'function') {
+            hook.cleanup()
+          }
+        }
+        instances.delete(Component)
+      }
+      return true
     },
     unmount() {
       for (const instance of instances.values()) {
@@ -234,8 +262,7 @@ function createRenderer() {
       }
       instances.clear()
       queued.length = 0
-      root = null
-      tree = null
+      roots.length = 0
     },
   }
 }
@@ -329,7 +356,11 @@ function notFoundResponse() {
   return { status: 404, ok: false, json: async () => ({}) }
 }
 
-function createFakeContext() {
+/**
+ * @param {{ missingSlots?: string[] }} [options]
+ */
+function createFakeContext(options = {}) {
+  const missingSlots = options.missingSlots ?? []
   /** @type {{ name: string | undefined, dispose: () => void }[]} */
   const effects = []
   /** @type {{ ns: string, dict: Record<string, Record<string, string>> }[]} */
@@ -378,6 +409,7 @@ function createFakeContext() {
        */
       inject(key, callback) {
         injections.push(key)
+        if (missingSlots.includes(key)) return () => {}
         const dispose = callback()
         slotDisposers.push(dispose)
         return dispose
@@ -409,11 +441,12 @@ function createFakeContext() {
 }
 
 /**
- * Build the registered panel component and mount it with the fake runtime.
+ * Apply the client plugin with a fresh fake context, timer harness and fetch,
+ * without mounting either consumer yet.
  *
- * @param {{ t?: unknown, fetch?: (url: unknown, init: any) => Promise<unknown> }} [options]
+ * @param {{ t?: unknown, fetch?: (url: unknown, init: any) => Promise<unknown>, missingSlots?: string[] }} [options]
  */
-async function mountPanel(options = {}) {
+async function createMountedPlugin(options = {}) {
   const definitions = await loadClient()
   const timers = createTimerHarness()
   const calls = []
@@ -424,17 +457,14 @@ async function mountPanel(options = {}) {
   })
 
   const renderer = createRenderer()
+  /** @type {any} */
+  let plugin
   /** @type {ReturnType<typeof createFakeContext>} */
   let fake
   try {
-    const plugin = /** @type {{ apply: (ctx: object) => void }} */ (
-      definitions[0].factory(() => renderer.react)
-    )
-    fake = createFakeContext()
+    plugin = definitions[0].factory(() => renderer.react)
+    fake = createFakeContext({ missingSlots: options.missingSlots })
     plugin.apply(fake.ctx)
-    const component = /** @type {Function} */ (fake.registrations[0].component)
-    const props = options.t === undefined ? {} : { t: options.t }
-    renderer.mount(component, props)
   } catch (error) {
     renderer.unmount()
     restoreFetch()
@@ -442,17 +472,61 @@ async function mountPanel(options = {}) {
     throw error
   }
 
+  const section = fake.registrations.find((entry) => entry.options.name === 'settings.section')
+  const indicator = fake.registrations.find(
+    (entry) => entry.options.name === 'conversation.composer.dock',
+  )
+
   return {
     renderer,
     timers,
     calls,
     fake,
+    plugin,
+    section,
+    indicator,
     restore() {
       renderer.unmount()
       restoreFetch()
       timers.restore()
     },
   }
+}
+
+/**
+ * Build the registered panel component and mount it with the fake runtime.
+ *
+ * @param {{ t?: unknown, fetch?: (url: unknown, init: any) => Promise<unknown> }} [options]
+ */
+async function mountPanel(options = {}) {
+  const harness = await createMountedPlugin(options)
+  try {
+    const component = /** @type {Function} */ (harness.section.component)
+    const props = options.t === undefined ? {} : { t: options.t }
+    harness.renderer.mount(component, props)
+  } catch (error) {
+    harness.restore()
+    throw error
+  }
+  return harness
+}
+
+/**
+ * Build the registered indicator component and mount it with the fake runtime.
+ *
+ * @param {{ t?: unknown, fetch?: (url: unknown, init: any) => Promise<unknown> }} [options]
+ */
+async function mountIndicator(options = {}) {
+  const harness = await createMountedPlugin(options)
+  try {
+    const component = /** @type {Function} */ (harness.indicator.component)
+    const props = options.t === undefined ? {} : { t: options.t }
+    harness.renderer.mount(component, props)
+  } catch (error) {
+    harness.restore()
+    throw error
+  }
+  return harness
 }
 
 /**
@@ -573,6 +647,28 @@ function clickRefresh(tree) {
   button.props.onClick()
 }
 
+/**
+ * Check the indicator's derived state, label, detail, accessible label and
+ * colour tone.
+ *
+ * @param {unknown} tree
+ * @param {{ state: string, tone: string, label: string, detail: string }} expected
+ */
+function assertIndicator(tree, expected) {
+  const root = find(tree, hasClass('dsh-portal-indicator'))
+  assert.ok(root, 'the indicator should render')
+  assert.equal(root.props.role, 'status')
+  assert.equal(root.props['data-state'], expected.state)
+  assert.equal(root.props['aria-label'], `${expected.label}. ${expected.detail}`)
+  assert.equal(root.props.title, `${expected.label}. ${expected.detail}`)
+  assert.equal(textOf(find(tree, hasClass('dsh-portal-indicator-label'))), expected.label)
+  assert.equal(textOf(find(tree, hasClass('dsh-portal-indicator-detail'))), expected.detail)
+  const dot = find(tree, hasClass('dsh-portal-indicator-dot'))
+  assert.ok(dot, 'the indicator should render a dot')
+  assert.equal(dot.props['data-state'], expected.state)
+  assert.equal(dot.props['data-tone'], expected.tone)
+}
+
 test('registers the @lucasholik/dsh-portal module and its section and locale, and disposes them cleanly', async () => {
   const definitions = await loadClient()
   assert.equal(definitions.length, 1, 'the script should register exactly one module')
@@ -630,6 +726,25 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
     'stateFailed',
     'stateClosed',
     'stateUnknown',
+    'indicatorLoading',
+    'indicatorLoadingDetail',
+    'indicatorActive',
+    'indicatorPartlyActive',
+    'indicatorUnavailable',
+    'indicatorNotConfigured',
+    'indicatorStatusUnavailable',
+    'indicatorRestarting',
+    'indicatorRestartingDetail',
+    'indicatorNotConfiguredDetail',
+    'indicatorRouteAbsentDetail',
+    'indicatorReadFailedDetail',
+    'indicatorSettingsPointer',
+    'indicatorCountListening',
+    'indicatorCountStarting',
+    'indicatorCountRetrying',
+    'indicatorCountFailed',
+    'indicatorCountClosed',
+    'indicatorCountUnknown',
   ]) {
     assert.equal(typeof copy[key], 'string', `the en dictionary is missing "${key}"`)
     assert.ok(copy[key].length > 0, `the en dictionary entry "${key}" is empty`)
@@ -645,10 +760,12 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
 
   assert.equal(fake.effects.length, 1)
   assert.equal(fake.effects[0].name, 'dsh-portal: locale')
-  assert.deepEqual(fake.injections, ['settings.section'])
+  assert.deepEqual(fake.injections, ['settings.section', 'conversation.composer.dock'])
 
-  assert.equal(fake.registrations.length, 1)
-  const { options, component } = fake.registrations[0]
+  assert.equal(fake.registrations.length, 2)
+  const section = fake.registrations.find((entry) => entry.options.name === 'settings.section')
+  assert.ok(section, 'the settings section should be registered')
+  const { options, component } = section
   assert.equal(options.name, 'settings.section')
   assert.equal(options.id, 'portal')
   assert.equal(options.order, 30)
@@ -683,9 +800,12 @@ test('registers and disposes the settings.section page and renders it with no pr
     const fake = createFakeContext()
     plugin.apply(fake.ctx)
 
-    assert.deepEqual(fake.injections, ['settings.section'])
-    assert.equal(fake.registrations.length, 1)
-    const registration = fake.registrations[0]
+    assert.deepEqual(fake.injections, ['settings.section', 'conversation.composer.dock'])
+    assert.equal(fake.registrations.length, 2)
+    const registration = fake.registrations.find(
+      (entry) => entry.options.name === 'settings.section',
+    )
+    assert.ok(registration, 'the settings section should be registered')
     assert.equal(registration.options.name, 'settings.section')
     assert.equal(registration.options.order, 30)
 
@@ -1071,6 +1191,449 @@ test('skips a tick while the panel root is not rendered, and resumes when it is'
   } finally {
     panel.restore()
   }
+})
+
+test('registers the indicator in the composer dock with no props and disposes it with its slot', async () => {
+  const harness = await createMountedPlugin()
+  try {
+    assert.deepEqual(harness.fake.injections, ['settings.section', 'conversation.composer.dock'])
+    assert.equal(harness.fake.registrations.length, 2)
+
+    const registration = harness.indicator
+    assert.ok(registration, 'the composer dock registration should exist')
+    assert.equal(registration.options.name, 'conversation.composer.dock')
+    assert.equal(registration.options.id, 'portal')
+    assert.equal(registration.options.order, 2)
+    assert.equal('label' in registration.options, false)
+    assert.equal(typeof registration.component, 'function')
+
+    harness.renderer.mount(registration.component)
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'not-configured',
+      tone: 'neutral',
+      label: 'Portal not configured',
+      detail: 'No listeners configured. See Settings, Portal listeners.',
+    })
+
+    harness.fake.slotDisposers[1]()
+    assert.equal(
+      registration.disposed,
+      true,
+      'disposing the dock slot should unregister the indicator',
+    )
+    assert.equal(harness.section.disposed, false, 'the settings slot should stay registered')
+  } finally {
+    harness.restore()
+  }
+})
+
+test('leaves the indicator absent when the composer dock slot never fires', async () => {
+  const harness = await createMountedPlugin({ missingSlots: ['conversation.composer.dock'] })
+  try {
+    assert.deepEqual(harness.fake.injections, ['settings.section', 'conversation.composer.dock'])
+    assert.equal(harness.fake.registrations.length, 1)
+    assert.equal(harness.fake.registrations[0].options.name, 'settings.section')
+    assert.equal(harness.indicator, undefined)
+    assert.equal(harness.fake.slotDisposers.length, 1)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('shares one interval and one in-flight read between the settings page and the indicator', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  let mode = 'pending'
+  /** @type {AbortSignal[]} */
+  const signals = []
+  /** @type {ReturnType<typeof createGate>[]} */
+  const gates = []
+  const harness = await createMountedPlugin({
+    fetch: (_url, init) => {
+      signals.push(init.signal)
+      if (mode === 'success') return Promise.resolve(jsonResponse({ listeners: [listener] }))
+      const gate = createGate()
+      gates.push(gate)
+      init.signal.addEventListener('abort', () => gate.reject(new Error('aborted')), { once: true })
+      return gate.promise
+    },
+  })
+
+  try {
+    harness.renderer.mount(harness.section.component)
+    await flush()
+    assert.equal(harness.calls.length, 1)
+    assert.equal(harness.timers.intervals.length, 1)
+    assert.equal(harness.timers.intervals[0].delay, 5_000)
+    assert.equal(harness.timers.timeouts.length, 1)
+
+    harness.renderer.mount(harness.indicator.component)
+    await flush()
+    assert.equal(harness.calls.length, 1, 'the second consumer must not start another read')
+    assert.equal(harness.timers.intervals.length, 1, 'the second consumer must share the interval')
+    assert.equal(
+      harness.timers.timeouts.length,
+      1,
+      'the second consumer must share the read timeout',
+    )
+    assert.equal(
+      textOf(find(harness.renderer.trees[1], hasClass('dsh-portal-indicator-label'))),
+      'Portal checking status',
+    )
+
+    gates[0].resolve(jsonResponse({ listeners: [listener] }))
+    await flush()
+    assert.equal(harness.calls.length, 1)
+    assert.equal(
+      textOf(find(harness.renderer.trees[0], hasClass('dsh-portal-target'))),
+      '127.0.0.1:3088',
+    )
+    assertIndicator(harness.renderer.trees[1], {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    })
+
+    assert.equal(harness.renderer.unmountComponent(harness.indicator.component), true)
+    assert.equal(harness.timers.intervals[0].cleared, false)
+    mode = 'success'
+    harness.timers.intervals[0].callback()
+    await flush()
+    assert.equal(harness.calls.length, 2, 'the remaining consumer should keep polling')
+
+    mode = 'pending'
+    clickRefresh(harness.renderer.tree)
+    await flush()
+    assert.equal(harness.calls.length, 3)
+    assert.equal(signals[2].aborted, false)
+    assert.equal(harness.renderer.unmountComponent(harness.section.component), true)
+    assert.equal(signals[2].aborted, true, 'the last unmount should abort the hung read')
+    assert.equal(
+      harness.timers.intervals[0].cleared,
+      true,
+      'the last unmount should clear the timer',
+    )
+    assert.equal(
+      harness.timers.timeouts.at(-1).cleared,
+      true,
+      'the last unmount should clear the read timeout',
+    )
+    await flush()
+  } finally {
+    harness.restore()
+  }
+})
+
+test('skips a tick only while every subscriber root is unrendered, and resumes when one is rendered', async () => {
+  const harness = await createMountedPlugin()
+  try {
+    harness.renderer.mount(harness.section.component)
+    harness.renderer.mount(harness.indicator.component)
+    await flush()
+    assert.equal(harness.calls.length, 1)
+
+    const section = find(harness.renderer.trees[0], (element) => element.type === 'section')
+    assert.ok(section, 'the panel should render a root section')
+    const panelRoot = /** @type {{ current: any }} */ (section.props.ref)
+    const indicatorElement = find(harness.renderer.trees[1], hasClass('dsh-portal-indicator'))
+    assert.ok(indicatorElement, 'the indicator should render a root element')
+    const indicatorRoot = /** @type {{ current: any }} */ (indicatorElement.props.ref)
+
+    panelRoot.current.getClientRects = () => []
+    indicatorRoot.current.getClientRects = () => []
+    harness.timers.intervals[0].callback()
+    await flush()
+    assert.equal(harness.calls.length, 1, 'no rendered subscriber should skip the tick')
+
+    indicatorRoot.current.getClientRects = () => [{}]
+    harness.timers.intervals[0].callback()
+    await flush()
+    assert.equal(
+      harness.calls.length,
+      2,
+      'one rendered subscriber should keep the shared poller reading',
+    )
+    assert.equal(harness.timers.intervals.length, 1)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('maps each shared status view to the indicator label, detail and colour tone', async () => {
+  const listening = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const retrying = { address: '127.0.0.1', port: 3089, state: 'retrying' }
+  const failed = { address: '127.0.0.1', port: 3090, state: 'failed' }
+
+  /**
+   * @param {{ fetch: (url: unknown, init: any) => Promise<unknown> }} options
+   * @param {{ state: string, tone: string, label: string, detail: string }} expected
+   */
+  async function expectIndicatorState(options, expected) {
+    const harness = await mountIndicator(options)
+    try {
+      await flush()
+      assertIndicator(harness.renderer.tree, expected)
+    } finally {
+      harness.restore()
+    }
+  }
+
+  const loadingGate = createGate()
+  await expectIndicatorState(
+    {
+      fetch: (_url, init) => {
+        init.signal.addEventListener('abort', () => loadingGate.reject(new Error('aborted')), {
+          once: true,
+        })
+        return loadingGate.promise
+      },
+    },
+    {
+      state: 'loading',
+      tone: 'neutral',
+      label: 'Portal checking status',
+      detail: 'Reading listener status. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    { fetch: async () => jsonResponse({ listeners: [listening] }) },
+    {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    { fetch: async () => jsonResponse({ listeners: [listening, retrying] }) },
+    {
+      state: 'partly-active',
+      tone: 'warn',
+      label: 'Portal partly active',
+      detail: '1 listening, 1 retrying. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    { fetch: async () => jsonResponse({ listeners: [retrying, failed] }) },
+    {
+      state: 'unavailable',
+      tone: 'error',
+      label: 'Portal unavailable',
+      detail: '1 retrying, 1 failed. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    { fetch: async () => jsonResponse({ listeners: [] }) },
+    {
+      state: 'not-configured',
+      tone: 'neutral',
+      label: 'Portal not configured',
+      detail: 'No listeners configured. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    { fetch: async () => notFoundResponse() },
+    {
+      state: 'status-unavailable',
+      tone: 'error',
+      label: 'Portal status unavailable',
+      detail: 'The status route is absent. See Settings, Portal listeners.',
+    },
+  )
+
+  await expectIndicatorState(
+    {
+      fetch: async () => {
+        throw new TypeError('network is down')
+      },
+    },
+    {
+      state: 'status-unavailable',
+      tone: 'error',
+      label: 'Portal status unavailable',
+      detail: 'The status route could not be read. See Settings, Portal listeners.',
+    },
+  )
+})
+
+test('shows the local save-triggered restarting state until the status route reports again', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  let mode = 'ok'
+  const harness = await mountIndicator({
+    fetch: async () => {
+      if (mode === 'ok') return jsonResponse({ listeners: [listener] })
+      if (mode === 'missing') return notFoundResponse()
+      throw new TypeError('network is down')
+    },
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    })
+
+    harness.plugin.statusStore.markRestarting()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
+    })
+
+    mode = 'missing'
+    harness.timers.intervals[0].callback()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
+    })
+
+    mode = 'ok'
+    harness.timers.intervals[0].callback()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    })
+  } finally {
+    harness.restore()
+  }
+})
+
+test('keeps the restarting state when a read was already in flight', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const gate = createGate()
+  let reads = 0
+  const harness = await mountIndicator({
+    fetch: () => {
+      reads += 1
+      if (reads === 1) return Promise.resolve(jsonResponse({ listeners: [listener] }))
+      if (reads === 2) return gate.promise
+      return Promise.resolve(jsonResponse({ listeners: [listener] }))
+    },
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    })
+
+    harness.timers.intervals[0].callback()
+    await flush()
+    assert.equal(harness.calls.length, 2)
+
+    harness.plugin.statusStore.markRestarting()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
+    })
+
+    gate.resolve(jsonResponse({ listeners: [listener] }))
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
+    })
+
+    harness.timers.intervals[0].callback()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      detail: '1 listening. See Settings, Portal listeners.',
+    })
+  } finally {
+    harness.restore()
+  }
+})
+
+test('renders the indicator through the injected translator', async () => {
+  const t = (key) => `translated:${key}`
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    t,
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'translated:indicatorActive',
+      detail: '1 translated:indicatorCountListening. translated:indicatorSettingsPointer',
+    })
+  } finally {
+    harness.restore()
+  }
+})
+
+test('renders the indicator as non-interactive status text without touching the Settings DOM', async () => {
+  const harness = await mountIndicator()
+  try {
+    await flush()
+    const tree = harness.renderer.tree
+    const root = find(tree, hasClass('dsh-portal-indicator'))
+    assert.ok(root)
+    assert.equal(root.props.role, 'status')
+    assert.equal(root.props.onClick, undefined)
+    assert.equal(root.props.tabIndex, undefined)
+    assert.equal(
+      find(tree, (element) => element.type === 'button' || element.type === 'a'),
+      null,
+    )
+    assert.equal(
+      find(tree, (element) => typeof element.props.onClick === 'function'),
+      null,
+    )
+  } finally {
+    harness.restore()
+  }
+
+  assert.doesNotMatch(source, /document\.querySelector/)
+  assert.doesNotMatch(source, /settings\.(?:launcher|notice|open)/)
+  assert.doesNotMatch(source, /selectPanel/)
+})
+
+test('maps every indicator tone to a host theme token and hides detail on narrow screens', () => {
+  const tones = {
+    neutral: '--dsw-alias-label-tertiary',
+    success: '--dsw-alias-state-success-primary',
+    warn: '--dsw-alias-state-warn-primary',
+    error: '--dsw-alias-state-error-primary',
+  }
+  for (const [tone, token] of Object.entries(tones)) {
+    assert.match(
+      source,
+      new RegExp(`\\.dsh-portal-indicator-dot\\[data-tone='${tone}'\\][^}]*${token}`),
+    )
+  }
+  assert.match(
+    source,
+    /@media \(max-width: 480px\) \{\s*\.dsh-portal-indicator-detail \{\s*display: none;/,
+  )
 })
 
 /**

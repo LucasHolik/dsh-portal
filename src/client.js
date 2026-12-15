@@ -51,6 +51,25 @@ window.__ModuleLoader__.load({
       allowedLabel: 'Allowed clients',
       allAddresses: 'All addresses',
       footer: "Listeners are edited in the profile's cordis.patch.yml, then the Host is reloaded.",
+      indicatorLoading: 'Portal checking status',
+      indicatorLoadingDetail: 'Reading listener status.',
+      indicatorActive: 'Portal active',
+      indicatorPartlyActive: 'Portal partly active',
+      indicatorUnavailable: 'Portal unavailable',
+      indicatorNotConfigured: 'Portal not configured',
+      indicatorStatusUnavailable: 'Portal status unavailable',
+      indicatorRestarting: 'Portal restarting',
+      indicatorRestartingDetail: 'Waiting for the Portal to report again.',
+      indicatorNotConfiguredDetail: 'No listeners configured.',
+      indicatorRouteAbsentDetail: 'The status route is absent.',
+      indicatorReadFailedDetail: 'The status route could not be read.',
+      indicatorSettingsPointer: 'See Settings, Portal listeners.',
+      indicatorCountListening: 'listening',
+      indicatorCountStarting: 'starting',
+      indicatorCountRetrying: 'retrying',
+      indicatorCountFailed: 'failed',
+      indicatorCountClosed: 'closed',
+      indicatorCountUnknown: 'unknown',
     }
 
     /** Map a supervisor state to its dictionary key. */
@@ -62,6 +81,26 @@ window.__ModuleLoader__.load({
       closed: 'stateClosed',
     }
 
+    /** Indicator count labels in display order. */
+    const INDICATOR_COUNT_ORDER = [
+      'listening',
+      'starting',
+      'retrying',
+      'failed',
+      'closed',
+      'unknown',
+    ]
+
+    /** Map a supervisor state to its indicator count dictionary key. */
+    const INDICATOR_COUNT_KEYS = {
+      listening: 'indicatorCountListening',
+      starting: 'indicatorCountStarting',
+      retrying: 'indicatorCountRetrying',
+      failed: 'indicatorCountFailed',
+      closed: 'indicatorCountClosed',
+      unknown: 'indicatorCountUnknown',
+    }
+
     /**
      * A successful snapshot is kept across failures so a blip never wipes the
      * last good reading.
@@ -71,6 +110,9 @@ window.__ModuleLoader__.load({
      * @property {Record<string, unknown>[]} listeners
      * @property {number | null} updatedAt
      * @property {boolean} stale
+     * @property {boolean} pending
+     * @property {boolean} restarting
+     * @property {'missing' | 'error' | null} reason
      */
 
     /** Styles for the panel, rendered inside the component so unmount removes them. */
@@ -288,6 +330,55 @@ window.__ModuleLoader__.load({
       }
     `
 
+    /** Styles for the composer indicator, rendered inside the indicator so unmount removes them. */
+    const INDICATOR_STYLE = `
+      .dsh-portal-indicator {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        min-width: 0;
+        padding: 2px 0;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+        line-height: 18px;
+      }
+      .dsh-portal-indicator-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dsw-alias-label-tertiary);
+        flex: 0 0 auto;
+      }
+      .dsh-portal-indicator-dot[data-tone='neutral'] {
+        background: var(--dsw-alias-label-tertiary);
+      }
+      .dsh-portal-indicator-dot[data-tone='success'] {
+        background: var(--dsw-alias-state-success-primary);
+      }
+      .dsh-portal-indicator-dot[data-tone='warn'] {
+        background: var(--dsw-alias-state-warn-primary);
+      }
+      .dsh-portal-indicator-dot[data-tone='error'] {
+        background: var(--dsw-alias-state-error-primary);
+      }
+      .dsh-portal-indicator-label {
+        color: var(--dsw-alias-label-secondary);
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .dsh-portal-indicator-detail {
+        min-width: 0;
+        color: var(--dsw-alias-label-tertiary);
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 480px) {
+        .dsh-portal-indicator-detail {
+          display: none;
+        }
+      }
+    `
+
     /**
      * Use the slot's translator when it injects one, otherwise fall back to the
      * inline English dictionary so a missing `t` seat cannot blank the panel.
@@ -356,6 +447,267 @@ window.__ModuleLoader__.load({
     function formatTarget(listener) {
       const host = listener.address.includes(':') ? `[${listener.address}]` : listener.address
       return `${host}:${listener.port}`
+    }
+
+    /**
+     * Create the shared status store: one snapshot, one in-flight read and one
+     * five-second interval for every mounted consumer. The store starts on the
+     * first subscriber, skips ticks while the document is hidden or no
+     * subscriber root is rendered, and clears its timer and aborts a hung read
+     * when the last subscriber unsubscribes.
+     */
+    function createStatusStore() {
+      /** @type {Set<{ notify: (view: PortalView) => void, rendered: () => boolean }>} */
+      const subscribers = new Set()
+      /** @type {PortalView} */
+      let view = {
+        status: 'loading',
+        listeners: [],
+        updatedAt: null,
+        stale: false,
+        pending: false,
+        restarting: false,
+        reason: null,
+      }
+      /** @type {{ listeners: Record<string, unknown>[], updatedAt: number } | null} */
+      let snapshot = null
+      /** @type {AbortController | null} */
+      let active = null
+      /** @type {ReturnType<typeof setTimeout> | null} */
+      let readTimeout = null
+      /** @type {ReturnType<typeof setInterval> | null} */
+      let timer = null
+
+      /**
+       * Publish a new snapshot to every subscriber.
+       *
+       * @param {PortalView} next
+       */
+      function publish(next) {
+        view = next
+        for (const subscriber of subscribers) subscriber.notify(view)
+      }
+
+      /**
+       * Keep the last good snapshot and report a transient read failure
+       * without pretending the last reading is current. A save-triggered
+       * restarting state survives until a read succeeds again.
+       *
+       * @param {'missing' | 'error'} kind
+       */
+      function applyFailure(kind) {
+        if (snapshot !== null) {
+          publish({
+            status: 'ready',
+            listeners: snapshot.listeners,
+            updatedAt: snapshot.updatedAt,
+            stale: true,
+            pending: false,
+            restarting: view.restarting,
+            reason: kind,
+          })
+          return
+        }
+        publish({
+          status: kind === 'missing' ? 'unavailable' : 'error',
+          listeners: [],
+          updatedAt: null,
+          stale: false,
+          pending: false,
+          restarting: view.restarting,
+          reason: kind,
+        })
+      }
+
+      /**
+       * Read the status route once and classify the result. A 404 is reported
+       * as missing so the no-snapshot copy can name the absent route.
+       *
+       * @param {AbortController} controller
+       * @returns {Promise<{ kind: 'ok', listeners: Record<string, unknown>[] } | { kind: 'missing' | 'error' }>}
+       */
+      async function readStatus(controller) {
+        /** @type {Response} */
+        let response
+        try {
+          response = await fetch(STATUS_PATH, {
+            cache: 'no-store',
+            headers: { accept: 'application/json' },
+            signal: controller.signal,
+          })
+        } catch {
+          return { kind: 'error' }
+        }
+        if (controller.signal.aborted) return { kind: 'error' }
+        if (response.status === 404) return { kind: 'missing' }
+        if (!response.ok) return { kind: 'error' }
+
+        /** @type {unknown} */
+        let payload
+        try {
+          payload = await response.json()
+        } catch {
+          return { kind: 'error' }
+        }
+        if (controller.signal.aborted) return { kind: 'error' }
+        if (
+          payload === null ||
+          typeof payload !== 'object' ||
+          !Array.isArray(/** @type {{ listeners?: unknown }} */ (payload).listeners)
+        ) {
+          return { kind: 'error' }
+        }
+        return {
+          kind: 'ok',
+          listeners: /** @type {{ listeners: Record<string, unknown>[] }} */ (payload).listeners,
+        }
+      }
+
+      /** Fetch one snapshot and fold the outcome into the shared view. */
+      async function load() {
+        if (active !== null) return
+        const controller = new AbortController()
+        active = controller
+        const timeout = setTimeout(() => {
+          controller.abort()
+        }, READ_TIMEOUT_MS)
+        readTimeout = timeout
+        publish({ ...view, pending: true })
+
+        /** @type {{ kind: 'ok', listeners: Record<string, unknown>[] } | { kind: 'missing' | 'error' }} */
+        let outcome
+        try {
+          outcome = await readStatus(controller)
+        } catch {
+          outcome = { kind: 'error' }
+        } finally {
+          if (readTimeout === timeout) readTimeout = null
+          clearTimeout(timeout)
+        }
+
+        if (active !== controller) return
+        active = null
+        if (outcome.kind === 'ok') {
+          const updatedAt = Date.now()
+          snapshot = { listeners: outcome.listeners, updatedAt }
+          publish({
+            status: 'ready',
+            listeners: outcome.listeners,
+            updatedAt,
+            stale: false,
+            pending: false,
+            restarting: false,
+            reason: null,
+          })
+          return
+        }
+        applyFailure(outcome.kind)
+      }
+
+      /** Start the shared poller and read once immediately. */
+      function start() {
+        if (timer === null) {
+          timer = setInterval(() => {
+            if (panelHidden()) return
+            let rendered = false
+            for (const subscriber of subscribers) {
+              if (subscriber.rendered()) {
+                rendered = true
+                break
+              }
+            }
+            if (!rendered) return
+            void load()
+          }, POLL_INTERVAL_MS)
+        }
+        void load()
+      }
+
+      /** Stop polling, clear the read timeout and abort a read when the last subscriber leaves. */
+      function stop() {
+        if (timer !== null) {
+          clearInterval(timer)
+          timer = null
+        }
+        if (readTimeout !== null) {
+          clearTimeout(readTimeout)
+          readTimeout = null
+        }
+        if (active !== null) {
+          const controller = active
+          active = null
+          controller.abort()
+        }
+        if (view.pending) view = { ...view, pending: false }
+      }
+
+      /**
+       * Subscribe one consumer to the shared store.
+       *
+       * @param {(view: PortalView) => void} notify
+       * @param {() => boolean} rendered
+       * @returns {() => void}
+       */
+      function subscribe(notify, rendered) {
+        const subscriber = { notify, rendered }
+        subscribers.add(subscriber)
+        notify(view)
+        if (subscribers.size === 1) start()
+        return () => {
+          if (!subscribers.delete(subscriber)) return
+          if (subscribers.size === 0) stop()
+        }
+      }
+
+      /** Read the current status immediately unless a read is already running. */
+      function refresh() {
+        if (subscribers.size === 0) return
+        void load()
+      }
+
+      /** Enter the local save-triggered restarting state until a read succeeds again. */
+      function markRestarting() {
+        if (view.restarting) return
+        if (readTimeout !== null) {
+          clearTimeout(readTimeout)
+          readTimeout = null
+        }
+        if (active !== null) {
+          const controller = active
+          active = null
+          controller.abort()
+        }
+        publish({ ...view, pending: false, restarting: true })
+      }
+
+      return {
+        view: () => view,
+        subscribe,
+        refresh,
+        markRestarting,
+      }
+    }
+
+    /** The single status store shared by the settings page and the composer indicator. */
+    const statusStore = createStatusStore()
+
+    /**
+     * Subscribe a component to the shared store. The store uses the subscriber's
+     * root to decide whether any consumer is rendered before a tick reads.
+     *
+     * @param {{ current: Element | null | undefined }} rootRef
+     * @returns {PortalView}
+     */
+    function useStatusStore(rootRef) {
+      const [view, setView] = React.useState(() => statusStore.view())
+      React.useEffect(
+        () =>
+          statusStore.subscribe(setView, () =>
+            panelRendered(/** @type {Element | null | undefined} */ (rootRef.current)),
+          ),
+        [],
+      )
+      return view
     }
 
     /**
@@ -487,161 +839,21 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * The read-only panel. It fetches the Host route on mount, polls it every
-     * five seconds while the page is visible and the panel is rendered, and
-     * aborts both on unmount. One fresh AbortController bounds every read, so a
-     * hung request cannot block later refreshes. Refresh starts a read at once
-     * unless one is in flight.
+     * The read-only panel. It subscribes to the shared status store, so the
+     * panel and the composer indicator share one poller and one reading.
+     * Refresh asks the store for an immediate read unless one is in flight.
      *
      * @param {{ t?: unknown }} [props]
      */
     function PortalPanel(props) {
       const t = translator(props?.t)
       const rootRef = React.useRef(null)
-      const [view, setView] = React.useState(
-        /** @type {PortalView} */ ({
-          status: 'loading',
-          listeners: [],
-          updatedAt: null,
-          stale: false,
-        }),
-      )
-      const [pending, setPending] = React.useState(false)
-      const loadRef = React.useRef(() => {})
-      const snapshotRef = React.useRef(
-        /** @type {{ listeners: Record<string, unknown>[], updatedAt: number } | null} */ (null),
-      )
-
-      React.useEffect(() => {
-        let mounted = true
-        let inFlight = false
-        /** @type {AbortController | null} */
-        let controller = null
-
-        /**
-         * Keep the last good snapshot and report a transient read failure
-         * without pretending the last reading is current.
-         *
-         * @param {'missing' | 'error'} kind
-         */
-        function applyFailure(kind) {
-          const snapshot = snapshotRef.current
-          if (snapshot !== null) {
-            setView((current) =>
-              current.status === 'ready' && current.stale
-                ? current
-                : {
-                    status: 'ready',
-                    listeners: snapshot.listeners,
-                    updatedAt: snapshot.updatedAt,
-                    stale: true,
-                  },
-            )
-            return
-          }
-
-          const status = kind === 'missing' ? 'unavailable' : 'error'
-          setView((current) =>
-            current.status === status
-              ? current
-              : { status, listeners: [], updatedAt: null, stale: false },
-          )
-        }
-
-        /** Fetch one snapshot and fold the outcome into the view state. */
-        async function load() {
-          if (inFlight) return
-          inFlight = true
-          setPending(true)
-
-          const current = new AbortController()
-          controller = current
-          const timeout = setTimeout(() => {
-            current.abort()
-          }, READ_TIMEOUT_MS)
-
-          try {
-            /** @type {Response} */
-            let response
-            try {
-              response = await fetch(STATUS_PATH, {
-                cache: 'no-store',
-                headers: { accept: 'application/json' },
-                signal: current.signal,
-              })
-            } catch {
-              if (mounted) applyFailure('error')
-              return
-            }
-
-            if (!mounted) return
-            if (current.signal.aborted) {
-              applyFailure('error')
-              return
-            }
-
-            if (response.status === 404) {
-              applyFailure('missing')
-              return
-            }
-            if (!response.ok) {
-              applyFailure('error')
-              return
-            }
-
-            /** @type {unknown} */
-            let payload
-            try {
-              payload = await response.json()
-            } catch {
-              if (mounted) applyFailure('error')
-              return
-            }
-
-            if (!mounted) return
-            if (current.signal.aborted) {
-              applyFailure('error')
-              return
-            }
-            if (
-              payload === null ||
-              typeof payload !== 'object' ||
-              !Array.isArray(/** @type {{ listeners?: unknown }} */ (payload).listeners)
-            ) {
-              applyFailure('error')
-              return
-            }
-
-            const listeners = /** @type {{ listeners: Record<string, unknown>[] }} */ (payload)
-              .listeners
-            const updatedAt = Date.now()
-            snapshotRef.current = { listeners, updatedAt }
-            setView({ status: 'ready', listeners, updatedAt, stale: false })
-          } finally {
-            clearTimeout(timeout)
-            if (controller === current) controller = null
-            inFlight = false
-            if (mounted) setPending(false)
-          }
-        }
-
-        loadRef.current = load
-        void load()
-        const timer = setInterval(() => {
-          if (panelHidden() || !panelRendered(rootRef.current)) return
-          void load()
-        }, POLL_INTERVAL_MS)
-
-        return () => {
-          mounted = false
-          clearInterval(timer)
-          controller?.abort()
-        }
-      }, [])
+      const view = useStatusStore(rootRef)
+      const pending = view.pending
 
       /** Read the current status immediately unless a read is already running. */
       function refresh() {
-        void loadRef.current()
+        statusStore.refresh()
       }
 
       let liveMessage = ''
@@ -751,10 +963,175 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Register the settings page and the read-only status panel. The panel reads
-     * the Host route with an ordinary same-origin fetch; there is no push
-     * channel. The section owner's `close` and standard props are ignored, so
-     * the panel renders with no props.
+     * @typedef {object} PortalIndicatorView
+     * @property {'loading' | 'active' | 'partly-active' | 'unavailable' | 'not-configured' | 'status-unavailable' | 'restarting'} state
+     * @property {'neutral' | 'success' | 'warn' | 'error'} tone
+     * @property {string} label
+     * @property {string} detail
+     */
+
+    /**
+     * Collapse an unknown or malformed listener state to `unknown`.
+     *
+     * @param {unknown} listener
+     * @returns {string}
+     */
+    function listenerState(listener) {
+      if (listener === null || typeof listener !== 'object') return 'unknown'
+      const state = /** @type {{ state?: unknown }} */ (listener).state
+      return typeof state === 'string' ? state : 'unknown'
+    }
+
+    /**
+     * Summarise listener states as translated counts, for example
+     * `1 listening, 1 retrying.`.
+     *
+     * @param {Record<string, unknown>[]} listeners
+     * @param {(key: string) => string} t
+     * @returns {string}
+     */
+    function countStates(listeners, t) {
+      /** @type {Map<string, number>} */
+      const counts = new Map()
+      for (const listener of listeners) {
+        const raw = listenerState(listener)
+        const state = Object.hasOwn(INDICATOR_COUNT_KEYS, raw) ? raw : 'unknown'
+        counts.set(state, (counts.get(state) ?? 0) + 1)
+      }
+      /** @type {string[]} */
+      const parts = []
+      for (const state of INDICATOR_COUNT_ORDER) {
+        const count = counts.get(state)
+        if (count !== undefined) parts.push(`${count} ${t(INDICATOR_COUNT_KEYS[state])}`)
+      }
+      return `${parts.join(', ')}.`
+    }
+
+    /**
+     * Derive the indicator's state, colour tone and copy from the shared view.
+     *
+     * @param {PortalView} view
+     * @param {(key: string) => string} t
+     * @returns {PortalIndicatorView}
+     */
+    function describeIndicator(view, t) {
+      const pointer = t('indicatorSettingsPointer')
+
+      /**
+       * @param {string} base
+       * @param {boolean} [stale]
+       * @returns {string}
+       */
+      function detail(base, stale = false) {
+        return stale ? `${base} ${t('stale')} ${pointer}` : `${base} ${pointer}`
+      }
+
+      if (view.restarting) {
+        return {
+          state: 'restarting',
+          tone: 'warn',
+          label: t('indicatorRestarting'),
+          detail: detail(t('indicatorRestartingDetail')),
+        }
+      }
+      if (view.status === 'loading') {
+        return {
+          state: 'loading',
+          tone: 'neutral',
+          label: t('indicatorLoading'),
+          detail: detail(t('indicatorLoadingDetail')),
+        }
+      }
+      if (view.status === 'ready') {
+        if (view.listeners.length === 0) {
+          return {
+            state: 'not-configured',
+            tone: 'neutral',
+            label: t('indicatorNotConfigured'),
+            detail: detail(t('indicatorNotConfiguredDetail'), view.stale),
+          }
+        }
+        const states = view.listeners.map(listenerState)
+        const listening = states.filter((state) => state === 'listening').length
+        const failing = states.filter((state) => state === 'retrying' || state === 'failed').length
+        const summary = detail(countStates(view.listeners, t), view.stale)
+        if (listening === 0) {
+          return {
+            state: 'unavailable',
+            tone: 'error',
+            label: t('indicatorUnavailable'),
+            detail: summary,
+          }
+        }
+        if (failing > 0) {
+          return {
+            state: 'partly-active',
+            tone: 'warn',
+            label: t('indicatorPartlyActive'),
+            detail: summary,
+          }
+        }
+        return {
+          state: 'active',
+          tone: 'success',
+          label: t('indicatorActive'),
+          detail: summary,
+        }
+      }
+      return {
+        state: 'status-unavailable',
+        tone: 'error',
+        label: t('indicatorStatusUnavailable'),
+        detail: detail(
+          t(view.reason === 'missing' ? 'indicatorRouteAbsentDetail' : 'indicatorReadFailedDetail'),
+        ),
+      }
+    }
+
+    /**
+     * The compact, non-interactive presence indicator below the composer. It
+     * reads only the shared store: no documented client API opens Settings, so
+     * it neither links there nor reads the Settings DOM. Its root is checked for
+     * rendering so a hidden session does not keep polling.
+     *
+     * @param {{ t?: unknown }} [props]
+     */
+    function PortalIndicator(props) {
+      const t = translator(props?.t)
+      const rootRef = React.useRef(null)
+      const view = useStatusStore(rootRef)
+      const indicator = describeIndicator(view, t)
+      const accessibleLabel = `${indicator.label}. ${indicator.detail}`
+
+      return React.createElement(
+        'div',
+        {
+          ref: rootRef,
+          className: 'dsh-portal-indicator',
+          role: 'status',
+          'data-state': indicator.state,
+          'aria-label': accessibleLabel,
+          title: accessibleLabel,
+        },
+        React.createElement('style', null, INDICATOR_STYLE),
+        React.createElement('span', {
+          className: 'dsh-portal-indicator-dot',
+          'data-state': indicator.state,
+          'data-tone': indicator.tone,
+          'aria-hidden': true,
+        }),
+        React.createElement('span', { className: 'dsh-portal-indicator-label' }, indicator.label),
+        React.createElement('span', { className: 'dsh-portal-indicator-detail' }, indicator.detail),
+      )
+    }
+
+    /**
+     * Register the settings page, the read-only status panel and the composer
+     * presence indicator. Both consumers read the Host route through the shared
+     * store with an ordinary same-origin fetch; there is no push channel. The
+     * section owner's `close` and standard props are ignored, so the panel
+     * renders with no props. The indicator is optional: a Host without the
+     * composer dock slot simply never invokes its injection callback.
      *
      * @param {object} ctx Cordis client context.
      */
@@ -773,8 +1150,19 @@ window.__ModuleLoader__.load({
           PortalPanel,
         ),
       )
+
+      ctx.slots.inject('conversation.composer.dock', () =>
+        ctx.slots.register(
+          {
+            name: 'conversation.composer.dock',
+            id: 'portal',
+            order: 2,
+          },
+          PortalIndicator,
+        ),
+      )
     }
 
-    return { inject: ['slots', 'locale'], apply }
+    return { inject: ['slots', 'locale'], apply, statusStore }
   },
 })

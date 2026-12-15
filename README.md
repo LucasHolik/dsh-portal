@@ -2,7 +2,7 @@
 
 Open the DeepSeek Harness Web GUI that is already running on your computer from your phone, a tablet or another machine, over a private network, without copying a launch token each time.
 
-**Status: Phase 5 (DSH 0.2.3 and 0.3.x compatibility) complete on `phase-5-dsh-compat`, awaiting merge.** The plugin supports the tested DSH range `>=0.2.2-rc.5 <0.4.0` (0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2): the Host uses `ctx.connection.authenticatedUrl` where it exists and the `webserver/entry-url` event otherwise, and the read-only status page is under Settings, Portal listeners, also shown on the Plugins page. The blocking Compatibility jobs prove the floor and the newest supported release, with a non-gating out-of-range probe. The owner cuts and publishes `0.3.0` from `main` after this phase merges; no agent merges or publishes. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
+**Status: Phase 5 (DSH 0.2.3 and 0.3.x compatibility) is complete and `0.3.0` is published; Phase 6 (listener editing and chat presence) is in progress on `phase-6-listener-editing`.** The plugin supports the tested DSH range `>=0.2.2-rc.5 <0.4.0` (0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2): the Host uses `ctx.connection.authenticatedUrl` where it exists and the `webserver/entry-url` event otherwise, and the read-only status page is under Settings, Portal listeners, also shown on the Plugins page. The blocking Compatibility jobs prove the floor and the newest supported release, with a non-gating out-of-range probe. The owner cuts and publishes the next release from `main` after Phase 6 merges; no agent merges or publishes. See [docs/completed_plan.md](docs/completed_plan.md) and [docs/rough_plan.md](docs/rough_plan.md).
 
 ## What it does
 
@@ -14,6 +14,7 @@ Open the DeepSeek Harness Web GUI that is already running on your computer from 
 - Checks the Host contract at activation, so a changed DSH release fails with a message naming the missing service and the tested DSH range instead of an obscure error, and refuses a listener that would target the Host origin itself.
 - Optionally restricts each listener to a set of IPv4 or IPv6 addresses and CIDRs, so one listener can serve a single phone while another serves the tailnet range.
 - Shows a read-only status panel in the existing GUI, under Settings, Portal listeners, with each listener's state, its last error and the clients it allows. The page also appears on the Plugins page. It reads a token-free route on the same origin and never edits anything.
+- Shows the portal's presence beneath the chat composer as a compact, non-interactive indicator: loading, active, partly active, unavailable, not configured, status unavailable and restarting, with listener counts. It shares one status reading with the Settings page, never opens Settings and never changes anything.
 
 It is not a second harness and it does not start one. It fronts the GUI that is already running, so the app or Host process must be up while you use it.
 
@@ -119,6 +120,8 @@ The listener remains the security boundary. An allowlist narrows who can reach i
 Open Settings, then Portal listeners. The page also appears on the Plugins page. It lists every configured listener with its address and port, its state (`starting`, `listening`, `retrying`, `failed` or `closed`), its last error and the addresses it allows, reading `All addresses` when the listener has no `allow` list. A listener that is `listening` again after a failure keeps its last error, labelled as recovered, so the history is visible without implying it is still broken.
 
 The panel is read-only and shows listener state only. Editing stays in the profile's `cordis.patch.yml`, and a configuration change needs a Host reload. It reads a token-free status route on the same origin every five seconds while visible, pauses while the tab is hidden, keeps the last good reading with a stale note when a refresh fails, and never sends a token or cookie to the page. The structured log lines remain the fallback when no browser is open.
+
+The same status reading drives the compact indicator beneath the chat composer. It labels the portal as checking, active, partly active, unavailable, not configured, status unavailable or restarting, includes listener counts, and does not claim the portal is active unless a listener is actually listening. It is not interactive and cannot open Settings. The page and the indicator share one five-second poll, so having both visible does not double the requests; the poll pauses while the tab is hidden or neither surface is rendered.
 
 For development or a manual install, insert a row that loads `src/index.js` directly. Use this instead of the bundle install, not alongside it. A relative path in an inserted row is anchored beside the patch file that contains it, so this example expects the checkout at `$DSH_HOME/profiles/<profile>/plugins/dsh-portal`; use an absolute path instead if it lives elsewhere:
 

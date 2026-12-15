@@ -332,3 +332,5 @@ The panel under Settings, Portal listeners is a read-only view (it also appears 
 The panel reports listener state and the configured allowlist only. It does not prove that a listener is reachable, that `tailscale serve` is configured, that the Host origin still exists, or that your ACLs admit the device you are holding. A listener can be `listening` and still be unusable from another device (E-003 and E-014). Use it as a diagnostic view, not as a guarantee of availability or security.
 
 The status data comes from `/api/dsh-portal/status`, a token-free JSON route on the Host's `/api` bridge. It is behind the Host's browser authentication like the rest of the GUI, and it contains no token or cookie value. It is not an unauthenticated endpoint and it does not expose the proxy's credentials.
+
+The same status reading also appears as a compact, non-interactive indicator beneath the chat composer. It reports listener counts and state, cannot open Settings or change anything, and shares one poll with the Settings page. It is a diagnostic label, not an additional access or authentication surface.

@@ -113,7 +113,7 @@ The owner's approval of the plan includes the listed changes to existing tests. 
 
 **Existing tests affected**: `test/client.test.mjs` (the registration and injection counts move from one slot to two; the polling tests are adapted to the shared store without weakening their assertions); `test/docs.test.mjs` and `test/readme.test.mjs` if the description changes in this part.
 
-**Status**: todo
+**Status**: done
 
 ### Part 3: Settings edit mode and the listener form
 

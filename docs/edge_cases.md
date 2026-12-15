@@ -194,7 +194,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The page now registers in `settings.section`, so the settings shell owns visibility. The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `shares one interval and one in-flight read between the settings page and the indicator` and `skips a tick only while every subscriber root is unrendered, and resumes when one is rendered` in the same file. The page registers in `settings.section`, so the settings shell owns visibility. The shared store now checks `document.visibilityState` and whether any subscriber root has client rects; the five-second cadence and manual Refresh are unchanged.
 
 ### E-028. A status read hangs
 
@@ -202,7 +202,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: a hung read is abandoned, a late result is discarded, and another read is never overlapped.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3). Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; unmount aborts the read.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `shares one interval and one in-flight read between the settings page and the indicator` in the same file, which clears the interval and aborts a hung read on the last unmount. Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; the shared store is the only reader.
 
 ### E-029. A refresh fails after a good reading
 
@@ -210,7 +210,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the last good snapshot stays visible with a stale note and its time, not the "not active" copy, and nothing is announced as an error.
 
-**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy.
+**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy. Since Phase 6, Part 2 the same retention lives in the shared store and the indicator shows the stale copy after a failed refresh.
 
 ### E-030. The slot injects no `t` function
 
@@ -218,7 +218,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the panel does not throw and blank the slot entry.
 
-**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3). The registration still declares the `locale` namespace; the fallback only prevents a crash.
+**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `renders the indicator through the injected translator` in the same file. The registration still declares the `locale` namespace; the fallback only prevents a crash.
 
 ### E-031. The active locale formats a time without a colon or with a day period
 
@@ -384,7 +384,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the form warns that saving restarts the Portal, shows a restarting state, re-reads the configuration and status, and only reports success once the saved listeners are present. A lost POST response is resolved by re-reading the configuration, not by assuming failure. The settings page on the Host origin survives the restart; portal clients may reconnect.
 
-**Status**: not handled. D-024 chose restart and reconnect; Phase 6 plans the feedback and recovery path in Part 3.
+**Status**: partly handled in Phase 6, Part 2 by `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs`, which provide the shared restarting state and the store hook the form will call. The save feedback and recovery path are Part 3. Review note for Part 3: `markRestarting()` returns early when already restarting, so a read started after the first restart is not aborted by a second overlapping save; Part 3 must guard that case if saves can overlap the restart window.
 
 ### E-053. A save removes the last listener or rebinds an endpoint
 
@@ -450,7 +450,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the indicator does not render and nothing throws. The Settings page still works, and the code does not fall back to DOM access or another plugin's slot.
 
-**Status**: not handled. Phase 6 plans `ctx.slots.inject` and a missing-slot test in Part 2; a future removal remains a compatibility risk.
+**Status**: handled by `registers the indicator in the composer dock with no props and disposes it with its slot` and `leaves the indicator absent when the composer dock slot never fires` in `test/client.test.mjs` (Phase 6, Part 2). The indicator registers through `ctx.slots.inject('conversation.composer.dock', ...)` with id `portal` and order 2, and a later removal remains a compatibility risk covered by the optional injection.
 
 ### E-061. The Settings page and the indicator are both mounted
 
@@ -458,7 +458,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: one shared status store owns one interval and one in-flight read. The second consumer does not start another request. Polling pauses while the document is hidden or no subscriber is rendered, resumes when one is, and clears the timer and aborts a read when the last subscriber unmounts.
 
-**Status**: not handled. Phase 6 plans the shared store and duplicate-polling tests in Part 2.
+**Status**: handled by `shares one interval and one in-flight read between the settings page and the indicator`, `skips a tick only while every subscriber root is unrendered, and resumes when one is rendered` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 6, Part 2). The second consumer shares the snapshot, interval and in-flight read; unmounting the last consumer clears the timer and aborts a hung read.
 
 ### E-062. The indicator has no documented way to open Settings
 
@@ -466,7 +466,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the indicator is non-interactive and its detail text points to Settings, Portal listeners. It does not read the Settings DOM, replace the shipped settings launcher or publish a navigation API. No documented client API exposes that action today.
 
-**Status**: not handled. D-026 chose the non-interactive label; Phase 6 plans it in Part 2.
+**Status**: handled by `renders the indicator as non-interactive status text without touching the Settings DOM` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 6, Part 2). The indicator renders status text with no button, link or click handler, its detail names Settings, Portal listeners, and the tests reject Settings DOM lookup, the launcher and navigation APIs.
 
 ### E-063. Listeners are in a mixture of states
 
@@ -474,7 +474,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the indicator distinguishes active (at least one listening, none failing), partly active (at least one listening plus a retrying or failed listener), unavailable (none listening), not configured (empty list) and loading or starting. It includes listener counts in the detail and never calls the portal active merely because a listener exists.
 
-**Status**: not handled. D-026 chose the state table; Phase 6 plans the tests in Part 2.
+**Status**: handled by `maps each shared status view to the indicator label, detail and colour tone` and `maps every indicator tone to a host theme token and hides detail on narrow screens` in `test/client.test.mjs` (Phase 6, Part 2). Loading, active, partly active with one listening plus one retrying, all retrying or failed, zero listeners, status unavailable and restarting each map to their own label, detail and tone; the counts never claim an active portal without a listening listener.
 
 ### E-064. The status route is unavailable while the plugin is absent or restarting
 
@@ -482,7 +482,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: with no prior snapshot, the indicator shows status unavailable rather than not configured or active. After a save it shows restarting until the route returns. A transient failure after a good reading keeps the last snapshot with a stale note, as the settings page already does.
 
-**Status**: not handled. D-024 and D-026 cover the restart and unavailable states; Phase 6 plans the tests in Parts 2 and 3.
+**Status**: handled for the client states by `maps each shared status view to the indicator label, detail and colour tone`, `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 6, Part 2). A status read that was in flight when a local save started is aborted, and only a later successful read clears restarting. The save UI that triggers the restart is Part 3.
 
 ## Operations
 
