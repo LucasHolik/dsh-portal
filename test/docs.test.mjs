@@ -25,7 +25,7 @@ test('the security guide has the required sections and covers the owner boundary
     '## Incident response',
     '## Platform walkthroughs',
     '## Tailscale ACL sample',
-    '## The status panel is read-only',
+    '## Listener status and editing',
   ]) {
     assert.ok(guide.includes(heading), `the guide has no "${heading}" heading`)
   }
@@ -50,13 +50,36 @@ test('the security guide has the required sections and covers the owner boundary
     assert.ok(guide.includes(id), `the guide does not name failure mode ${id}`)
   }
 
-  assert.match(guide, /read-only view/, 'the guide does not call the panel read-only')
   assert.match(
     guide,
     /does not prove that a listener is reachable/,
     'the guide does not limit the panel to reachability it cannot prove',
   )
-  assert.match(guide, /does not edit the configuration/, 'the guide does not deny panel editing')
+  assert.match(
+    guide,
+    /explicit Edit listeners mode/,
+    'the guide does not describe the Edit listeners mode',
+  )
+  assert.match(
+    guide,
+    /Every save goes only through the Host's `configEditor\.edit` service/,
+    'the guide does not describe the configuration editor write path',
+  )
+  assert.match(
+    guide,
+    /page validates only basic input shape/,
+    'the guide does not state the validation boundary',
+  )
+  assert.match(
+    guide,
+    /page stays read-only and names the reason/,
+    'the guide does not describe the read-only fallback',
+  )
+  assert.match(
+    guide,
+    /changes configuration only through that route/,
+    'the guide does not limit the panel to the configuration route',
+  )
 })
 
 test('the README and the detail page link the guide, and every link target exists', () => {
@@ -208,8 +231,9 @@ test('the guide never recommends the internet, Funnel or port forwarding', () =>
   assert.match(guide, /tailscale funnel/)
 })
 
-test('the guide describes the panel as read-only under Settings and drops the Built-in plugins path', () => {
-  assert.match(guide, /## The status panel is read-only/)
-  assert.match(guide, /panel under Settings, Portal listeners is a read-only view/)
+test('the guide describes listener editing under Settings and drops the Built-in plugins path', () => {
+  assert.match(guide, /## Listener status and editing/)
+  assert.match(guide, /page under Settings, Portal listeners \(also on the Plugins page\)/)
+  assert.match(guide, /An explicit Edit listeners mode/)
   assert.doesNotMatch(guide, /Built-in plugins/, 'the guide still names the removed path')
 })

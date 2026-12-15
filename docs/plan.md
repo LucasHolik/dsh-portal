@@ -152,7 +152,7 @@ The owner's approval of the plan includes the listed changes to existing tests. 
 
 **Existing tests affected**: `test/client.test.mjs` (the exact footer and intro copy assertions, and any read-only wording that changes); `test/docs.test.mjs`, `test/readme.test.mjs` and possibly `test/package.test.mjs` if the manifest or shipped documentation changes in this part.
 
-**Status**: todo
+**Status**: done
 
 ### Part 4: Compatibility proof, documentation and release preparation
 

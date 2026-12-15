@@ -352,7 +352,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin stays active with its listeners as configured, the settings page stays read-only and names the reason, and no save is written. A missing editor must not fail activation or fall back to editing the patch by hand.
 
-**Status**: partly handled by `reports distinct read-only reasons when the editor or the plugin entry is missing` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1). GET returns `canEdit: false` with `missing-editor` or `missing-entry`, POST refuses with `unavailable`, and activation stays active. The Settings page shows the read-only reason when the edit mode arrives in Part 3.
+**Status**: handled by `reports distinct read-only reasons when the editor or the plugin entry is missing` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), and by `enters edit mode with a loading state and renders the labelled listener form` and `shows distinct read-only reasons and configuration read failures beside the read-only view` in `test/client.test.mjs` (Phase 6, Part 3). GET returns `canEdit: false` with `missing-editor` or `missing-entry`, POST refuses with `unavailable`, and activation stays active; the page names the reason and keeps the read-only view usable.
 
 ### E-049. The bundle's default configuration has no listeners
 
@@ -360,7 +360,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no listener, proxy, session or TLS file read starts. When the Host has the Fetch seam, the status and edit routes exist so the owner can add the first listener from Settings; without the seam the plugin stays no-effect as today. The empty status is reported as not configured, not as a route failure.
 
-**Status**: handled by `registers the configuration route beside the status route and answers GET`, `an empty configuration registers both routes without probing and checks the Host on save`, `saves the first listener from an empty configuration after the structural check` and `does not register the configuration route or an effect without the Fetch seam` in `test/config-route.test.mjs`, and by `an empty configuration registers the status and configuration routes when the Fetch seam exists` in `test/status.test.mjs` (Phase 6, Part 1). The empty state starts no listener, proxy, cookie session or TLS read; `test/index.test.mjs` keeps its no-seam empty case. The client reports the state as not configured in Parts 2 and 3.
+**Status**: handled by `registers the configuration route beside the status route and answers GET`, `an empty configuration registers both routes without probing and checks the Host on save`, `saves the first listener from an empty configuration after the structural check` and `does not register the configuration route or an effect without the Fetch seam` in `test/config-route.test.mjs`, and by `an empty configuration registers the status and configuration routes when the Fetch seam exists` in `test/status.test.mjs` (Phase 6, Part 1). The empty state starts no listener, proxy, cookie session or TLS read; `test/index.test.mjs` keeps its no-seam empty case. The indicator maps an empty list to `Portal not configured` (`maps each shared status view to the indicator label, detail and colour tone`), and the editor shows its empty state (`removing the last listener confirms inline, saves an empty list and shows the empty editor state`).
 
 ### E-050. A higher layer overrides the row
 
@@ -368,7 +368,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the save is handled only by `configEditor`. On `0.3.0-rc.2` a home override may be updated in the home patch; on `0.2.2-rc.5` and `0.2.3-alpha.4` the override is rejected and the file is left unchanged. The form shows a distinct override message and never bypasses the higher layer or writes the patch itself.
 
-**Status**: partly handled by `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), which maps the editor's higher-layer refusal to the distinct `overridden` error without bypassing the higher layer. The form's override copy and next step are Part 3, and the live home-patch branch on 0.3.0-rc.2 is proved in Part 4.
+**Status**: handled by `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), which maps the editor's higher-layer refusal to the distinct `overridden` error without bypassing the higher layer, and by `gives distinct copy and next steps for override, conflict and activation failures` and `offers Reload after a conflict and loads the newer configuration without overwriting it` in `test/client.test.mjs` (Phase 6, Part 3). The form shows the override copy and a Reload next step. The live home-patch branch on 0.3.0-rc.2 is proved in Part 4.
 
 ### E-051. Two tabs or profiles edit the same row
 
@@ -376,7 +376,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the form sends its loaded baseline; the Host rejects the stale save with a conflict instead of silently overwriting the newer configuration. The form offers a reload and keeps the draft visible. File writes remain serialised by `configEditor`.
 
-**Status**: partly handled by `refuses a stale baseline and a concurrent change` in `test/config-route.test.mjs` (Phase 6, Part 1), which rejects a stale baseline before the editor call and rechecks the baseline inside the change function. The form's reload action and draft retention are Part 3.
+**Status**: handled by `refuses a stale baseline and a concurrent change` in `test/config-route.test.mjs` (Phase 6, Part 1), which rejects a stale baseline before the editor call and rechecks the baseline inside the change function, and by `gives distinct copy and next steps for override, conflict and activation failures`, `offers Reload after a conflict and loads the newer configuration without overwriting it`, `maps Host field errors back to inputs or the listener card and keeps the draft` and `reports a restart conflict and reloads the newer configuration without saving again` in `test/client.test.mjs` (Phase 6, Part 3). The form sends its baseline, keeps the draft after rejection and offers Reload without overwriting the newer configuration.
 
 ### E-052. A save restarts the plugin while clients are connected
 
@@ -384,7 +384,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the form warns that saving restarts the Portal, shows a restarting state, re-reads the configuration and status, and only reports success once the saved listeners are present. A lost POST response is resolved by re-reading the configuration, not by assuming failure. The settings page on the Host origin survives the restart; portal clients may reconnect.
 
-**Status**: partly handled in Phase 6, Part 2 by `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs`, which provide the shared restarting state and the store hook the form will call. The save feedback and recovery path are Part 3. Review note for Part 3: `markRestarting()` returns early when already restarting, so a read started after the first restart is not aborted by a second overlapping save; Part 3 must guard that case if saves can overlap the restart window.
+**Status**: handled by `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 6, Part 2), and by `enters the shared restarting state after a save and recovers when the listeners report again`, `reports a bounded restart timeout and points to the Host log`, `keeps the restarting state when a second save starts while a read is in flight`, `treats a lost save response as saved when a re-read finds the saved listeners`, `reports an unconfirmed outcome and keeps the draft when a lost response cannot be verified` and `reports a restart conflict and reloads the newer configuration without saving again` in the same file (Phase 6, Part 3). The form warns of the restart, enters the shared restarting state and re-reads configuration and status with a bounded timeout; the overlapping-save review note is fixed and covered. The live restart sequence and the Host-origin settings page surviving it are proved in Part 4; E-065 records a recovery-tick race to verify there.
 
 ### E-053. A save removes the last listener or rebinds an endpoint
 
@@ -392,7 +392,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: a destructive confirmation names the affected endpoints and the restart impact; cancelling changes nothing. Saving the empty list leaves the plugin active with its routes but no listener, so the indicator reports not configured and the owner can add a listener again. Clients on removed or old endpoints disconnect.
 
-**Status**: not handled. D-023, D-024 and D-026 cover confirmation and the state transitions; Phase 6 plans them in Parts 1 to 3.
+**Status**: handled by `confirms a rebind inline and sends the save only after confirmation`, `confirms a listener removal and saves the remaining listeners`, `confirms a TLS change and omits tls when the toggle is off`, `removing the last listener confirms inline, saves an empty list and shows the empty editor state` and `tracks dirty state, shows unsaved changes and discards the draft on Cancel` in `test/client.test.mjs` (Phase 6, Part 3), together with the empty-configuration route tests in `test/config-route.test.mjs` (Part 1). Cancelling sends no request, and saving an empty list leaves the plugin active with its routes so the indicator reports not configured. The real-Host disconnect behaviour is checked in Part 4.
 
 ### E-054. TLS material is invalid or changes after validation
 
@@ -400,7 +400,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the save is rejected with a field-aware message naming the certificate and key, with no fallback to plain HTTP. `configEditor` restores the prior file when activation fails, and the form keeps the draft and shows the rejection.
 
-**Status**: partly handled by `rejects invalid candidates with field errors and never calls the editor` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1). Invalid, missing and mismatched TLS pairs are rejected with field-keyed errors before the editor is called, and `src/validate.js` is the shared validation used by activation and saves. The form's draft retention and the real-Host rollback proof are Parts 3 and 4.
+**Status**: handled by `rejects invalid candidates with field errors and never calls the editor` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), and by `requires both TLS paths and moves focus to the first invalid field`, `maps Host field errors back to inputs or the listener card and keeps the draft` and `gives distinct copy and next steps for override, conflict and activation failures` in `test/client.test.mjs` (Phase 6, Part 3). Invalid, missing and mismatched TLS pairs are rejected with field-keyed errors before the editor is called, `src/validate.js` is the shared validation used by activation and saves, and the form keeps the draft and shows the rejection. The real-Host rollback proof is Part 4.
 
 ### E-055. A save response is lost or the owner double-submits
 
@@ -408,7 +408,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: one request is in flight at a time. After an ambiguous outcome the client re-reads the configuration; if the saved listeners are present it treats the save as successful, otherwise it reports that the outcome could not be confirmed and keeps the draft. It never retries automatically while a request is pending.
 
-**Status**: not handled. Phase 6 plans this in Part 3.
+**Status**: handled by `treats a lost save response as saved when a re-read finds the saved listeners`, `reports an unconfirmed outcome and keeps the draft when a lost response cannot be verified`, `re-reads the configuration after a malformed server error instead of claiming failure`, `does not trust a save response with a wrong media type and confirms by re-reading` and `does not send a second save while one request is in flight` in `test/client.test.mjs` (Phase 6, Part 3). One request is in flight at a time, and an ambiguous outcome is resolved by re-reading before the form reports success or an unconfirmed result.
 
 ### E-056. A client edits the configuration through a portal listener
 
@@ -424,7 +424,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: dirty state is visible, Cancel discards the draft, unmounting does not save, and a stale baseline is caught on the next save. The owner is never surprised by an automatic write.
 
-**Status**: not handled. D-023 covers the draft lifecycle; Phase 6 plans it in Part 3.
+**Status**: handled by `tracks dirty state, shows unsaved changes and discards the draft on Cancel`, `leaving edit mode or unmounting with an unsaved draft never saves and does not retain the draft`, `offers Reload after a conflict and loads the newer configuration without overwriting it` and `maps Host field errors back to inputs or the listener card and keeps the draft` in `test/client.test.mjs` (Phase 6, Part 3). Dirty state is visible, Cancel discards, leaving or unmounting never saves, and a stale baseline is caught on the next save.
 
 ### E-058. The allowlist loses its last rule
 
@@ -432,7 +432,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the form shows `All addresses` and saves by omitting `allow`. It never sends `allow: []`, which the configuration validator rejects.
 
-**Status**: not handled. Phase 6 plans the form behaviour in Part 3.
+**Status**: handled by `saves the edited listeners with the baseline, omits an empty allowlist and adds a TLS listener` in `test/client.test.mjs` (Phase 6, Part 3), which shows `All addresses` and saves by omitting `allow`; the form has no path that sends `allow: []`.
 
 ### E-059. The listener form is long or the viewport is 390 px
 
@@ -440,7 +440,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: fields stack, the action row wraps, long values wrap without horizontal scrolling, labels and errors stay associated, and focus remains visible. The layout is checked in the owner's browser.
 
-**Status**: not handled. Phase 6 plans the CSS and the visual review in Parts 3 and 4.
+**Status**: partly handled by `styles the listener editor with host theme tokens and never calls native confirm` in `test/client.test.mjs` (Phase 6, Part 3), which checks the narrow-width field stacking, wrapping and action-row rules. The rendered 390 px layout in light and dark themes is checked by the owner in Part 4 and remains unverified until then.
 
 ## Chat presence indicator
 
@@ -535,3 +535,13 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the proof runs the real tests and cannot pass vacuously.
 
 **Status**: handled in `test/release.test.mjs` by deleting `NODE_TEST_CONTEXT` from the proof's child environment and preventing recursion with `DSH_PORTAL_RELEASE_PROOF_CHILD`; test name `a disposable release commit with a bumped version passes the post-bump checks`.
+
+## Restart recovery
+
+### E-065. A recovery tick lands before the old instance is disposed
+
+**Situation**: after a confirmed save restarts the plugin, the form re-reads the configuration and status; a tick may reach the old plugin instance, whose running listener array still shows the configuration that was replaced on disk.
+
+**Expected behaviour**: the form should keep waiting for the new instance instead of presenting a false restart conflict. If the real Host sequence makes this race visible, the recovery check needs a way to distinguish the old reading from a genuine external edit.
+
+**Status**: recorded rather than handled (Phase 6, Part 3). The recovery compares the configuration GET with the saved listeners and treats any mismatch as a conflict, with `reports a restart conflict and reloads the newer configuration without saving again` in `test/client.test.mjs` covering the branch. Verify the sequence on disposable Hosts for 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2 in Part 4 and revisit if the race is observed.
