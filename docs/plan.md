@@ -80,7 +80,7 @@ The owner's approval of the plan includes the listed changes to existing tests. 
 
 **Existing tests affected**: `test/status.test.mjs` (route count, route disposal and the empty-configuration test when the Fetch seam exists); `test/docs.test.mjs` if the security guidance and its assertions change. `test/index.test.mjs` is expected to pass unchanged; its empty case has no Fetch seam and stays no-effect.
 
-**Status**: todo
+**Status**: done
 
 ### Part 2: Shared status polling and the chat presence indicator
 

@@ -352,7 +352,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin stays active with its listeners as configured, the settings page stays read-only and names the reason, and no save is written. A missing editor must not fail activation or fall back to editing the patch by hand.
 
-**Status**: not handled. D-023 and D-027 chose the optional adapter and read-only degradation; Phase 6 plans it in Part 1.
+**Status**: partly handled by `reports distinct read-only reasons when the editor or the plugin entry is missing` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1). GET returns `canEdit: false` with `missing-editor` or `missing-entry`, POST refuses with `unavailable`, and activation stays active. The Settings page shows the read-only reason when the edit mode arrives in Part 3.
 
 ### E-049. The bundle's default configuration has no listeners
 
@@ -360,7 +360,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: no listener, proxy, session or TLS file read starts. When the Host has the Fetch seam, the status and edit routes exist so the owner can add the first listener from Settings; without the seam the plugin stays no-effect as today. The empty status is reported as not configured, not as a route failure.
 
-**Status**: not handled. D-025 chose option A; Phase 6 changes the empty-configuration expectation in `test/status.test.mjs` and keeps the no-seam case in `test/index.test.mjs`.
+**Status**: handled by `registers the configuration route beside the status route and answers GET`, `an empty configuration registers both routes without probing and checks the Host on save`, `saves the first listener from an empty configuration after the structural check` and `does not register the configuration route or an effect without the Fetch seam` in `test/config-route.test.mjs`, and by `an empty configuration registers the status and configuration routes when the Fetch seam exists` in `test/status.test.mjs` (Phase 6, Part 1). The empty state starts no listener, proxy, cookie session or TLS read; `test/index.test.mjs` keeps its no-seam empty case. The client reports the state as not configured in Parts 2 and 3.
 
 ### E-050. A higher layer overrides the row
 
@@ -368,7 +368,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the save is handled only by `configEditor`. On `0.3.0-rc.2` a home override may be updated in the home patch; on `0.2.2-rc.5` and `0.2.3-alpha.4` the override is rejected and the file is left unchanged. The form shows a distinct override message and never bypasses the higher layer or writes the patch itself.
 
-**Status**: not handled. D-023 and D-027 cover the editor behaviour; Phase 6 plans the rejection path in Part 1.
+**Status**: partly handled by `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), which maps the editor's higher-layer refusal to the distinct `overridden` error without bypassing the higher layer. The form's override copy and next step are Part 3, and the live home-patch branch on 0.3.0-rc.2 is proved in Part 4.
 
 ### E-051. Two tabs or profiles edit the same row
 
@@ -376,7 +376,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the form sends its loaded baseline; the Host rejects the stale save with a conflict instead of silently overwriting the newer configuration. The form offers a reload and keeps the draft visible. File writes remain serialised by `configEditor`.
 
-**Status**: not handled. D-023 chose the baseline check; Phase 6 plans it in Parts 1 and 3.
+**Status**: partly handled by `refuses a stale baseline and a concurrent change` in `test/config-route.test.mjs` (Phase 6, Part 1), which rejects a stale baseline before the editor call and rechecks the baseline inside the change function. The form's reload action and draft retention are Part 3.
 
 ### E-052. A save restarts the plugin while clients are connected
 
@@ -400,7 +400,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the save is rejected with a field-aware message naming the certificate and key, with no fallback to plain HTTP. `configEditor` restores the prior file when activation fails, and the form keeps the draft and shows the rejection.
 
-**Status**: not handled. Phase 6 plans shared validation and the rollback test in Parts 1 and 3.
+**Status**: partly handled by `rejects invalid candidates with field errors and never calls the editor` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1). Invalid, missing and mismatched TLS pairs are rejected with field-keyed errors before the editor is called, and `src/validate.js` is the shared validation used by activation and saves. The form's draft retention and the real-Host rollback proof are Parts 3 and 4.
 
 ### E-055. A save response is lost or the owner double-submits
 
@@ -416,7 +416,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the route is reachable because the `/api` bridge admits the owner session and the proxy presents the owner cookie. Such a client already holds owner-level access. The security guide states the boundary plainly; the plugin adds no second authentication layer and cannot distinguish a direct owner from a proxied owner without a new trust seam.
 
-**Status**: not handled. D-023 chose to document the owner-level portal path; Phase 6 plans the security guide update in Parts 1 and 4.
+**Status**: handled by the write-path section in `docs/SECURITY.md` (Phase 6, Part 1), which states that the route sits behind the same `/api` fence, that a client reaching a listener already holds owner-level access, and that the plugin cannot distinguish a direct owner from a proxied owner without a new trust seam. The live route through a portal listener is proved on disposable Hosts in Part 4.
 
 ### E-057. The form has unsaved changes when the page is left or an external edit lands
 

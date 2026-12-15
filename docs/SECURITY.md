@@ -46,6 +46,8 @@ The proxy does not disable, weaken or replace the Host's browser-authentication 
 
 The read-only status route, `/api/dsh-portal/status`, is token-free but is registered on the Host's existing `/api` bridge, which applies the Host and Origin fence and browser authentication. The panel reads it from the same origin with an ordinary `fetch`.
 
+The listener configuration route, `/api/dsh-portal/config`, sits on the same `/api` bridge and inherits the same Host and Origin fence and browser authentication. GET returns the current listener array and whether editing is available; POST validates a candidate, rejects a stale baseline and saves only through the Host's `configEditor.edit` service, never by reading, filtering or writing the profile's `cordis.patch.yml` itself. The Host's editor validates, persists and reconciles the candidate, and a candidate equal to the current configuration is not written or restarted. A missing configuration editor or running plugin entry leaves the route read-only and the plugin active. When no listener is configured, the routes still exist so the owner can add the first one; that state starts no listener, proxy, cookie session or TLS read. A client that reaches a listener can already open the GUI and act as its owner (see above), so this route gives a listener client no authority it did not already have, and it creates no unauthenticated surface. The plugin cannot distinguish a direct owner from a proxied owner without a new trust seam.
+
 The plugin adds no second authentication layer. It does not create accounts, identify devices, issue its own sessions or offer per-client permissions. Its only credential handling is the owner-cookie exchange described above.
 
 ### Assumptions
@@ -325,7 +327,7 @@ Tailscale ACLs and the plugin's `allow` list are different layers. The ACL decid
 
 ## The status panel is read-only
 
-The panel under Settings, Portal listeners is a read-only view (it also appears on the Plugins page). It shows each configured listener's address and port, its state, its last error and its configured `allow` list. It does not edit the configuration, start or stop a listener, enforce the allowlist, make authentication decisions, or change a Tailscale policy. Configuration changes stay in the profile's `cordis.patch.yml` and need a Host reload.
+The panel under Settings, Portal listeners is a read-only view (it also appears on the Plugins page). It shows each configured listener's address and port, its state, its last error and its configured `allow` list. It does not edit the configuration, start or stop a listener, enforce the allowlist, make authentication decisions, or change a Tailscale policy. The panel itself does not write configuration; listener changes go through the configuration route described above and restart the plugin.
 
 The panel reports listener state and the configured allowlist only. It does not prove that a listener is reachable, that `tailscale serve` is configured, that the Host origin still exists, or that your ACLs admit the device you are holding. A listener can be `listening` and still be unusable from another device (E-003 and E-014). Use it as a diagnostic view, not as a guarantee of availability or security.
 

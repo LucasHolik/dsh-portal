@@ -36,6 +36,15 @@ function createFakeContext({
       authenticatedUrl: (url) => `${url}/?token=${TOKEN}`,
     },
     /**
+     * Model the Host service lookup. This fake provides no configuration
+     * editor, so the configuration route reports editing as unavailable.
+     *
+     * @param {string} name
+     */
+    get(name) {
+      return undefined
+    },
+    /**
      * @param {() => () => void} callback
      * @param {string} [name]
      */
@@ -102,7 +111,10 @@ test('registers a read-only status route with the allowlist and removes it on di
 
   try {
     assert.equal(ctx.effects.length, 1)
-    assert.equal(ctx.routes.length, 1)
+    assert.deepEqual(
+      ctx.routes.map((route) => route.path),
+      ['/api/dsh-portal/status', '/api/dsh-portal/config'],
+    )
 
     const [route] = ctx.routes
     assert.equal(route.path, '/api/dsh-portal/status')
@@ -141,7 +153,7 @@ test('registers a read-only status route with the allowlist and removes it on di
   assert.deepEqual(ctx.disposedRoutes, ctx.routes)
 })
 
-test('awaits an asynchronous status route disposer and calls it once', async () => {
+test('awaits both asynchronous route disposers and calls them once', async () => {
   const port = await freePort()
   const ctx = createFakeContext({ asyncDispose: true })
 
@@ -149,7 +161,7 @@ test('awaits an asynchronous status route disposer and calls it once', async () 
 
   try {
     assert.equal(ctx.effects.length, 1)
-    assert.equal(ctx.routes.length, 1)
+    assert.equal(ctx.routes.length, 2)
 
     const disposal = ctx.effects[0].dispose()
     assert.equal(typeof disposal?.then, 'function', 'disposal should return a promise')
@@ -185,11 +197,35 @@ test('does not register a status route when the Host has no exact Fetch seam', a
   assert.deepEqual(ctx.disposedRoutes, [])
 })
 
-test('an empty configuration registers no status route and no effect', () => {
+test('an empty configuration registers the status and configuration routes when the Fetch seam exists', async () => {
   for (const config of [undefined, null, {}]) {
     const ctx = createFakeContext()
+    // An empty activation must not probe the Host contract; a probe would call
+    // one of these and fail the test.
+    ctx.webServer.getOrigin = () => {
+      throw new Error('an empty activation must not probe the origin')
+    }
+    ctx.connection.authenticatedUrl = () => {
+      throw new Error('an empty activation must not probe the entry URL')
+    }
+
     apply(ctx, config)
-    assert.deepEqual(ctx.effects, [])
-    assert.deepEqual(ctx.routes, [])
+
+    try {
+      assert.equal(ctx.effects.length, 1)
+      assert.equal(ctx.effects[0].name, 'dsh-portal.listeners')
+      assert.deepEqual(
+        ctx.routes.map((route) => route.path),
+        ['/api/dsh-portal/status', '/api/dsh-portal/config'],
+      )
+
+      const statusRoute = ctx.routes.find((route) => route.path === '/api/dsh-portal/status')
+      const response = await statusRoute.fetch(
+        new Request('http://127.0.0.1/api/dsh-portal/status', { method: 'GET' }),
+      )
+      assert.deepEqual(await response.json(), { listeners: [] })
+    } finally {
+      disposeEffects(ctx)
+    }
   }
 })
