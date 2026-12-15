@@ -27,7 +27,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implemented in Phase 6 Parts 1 and 3. The configuration route sits on the existing `/api` bridge beside the status route, `src/editor.js` wraps the optional `configEditor`, and the Settings page has an explicit Edit mode. Source-level tests pass; the live editor, home-patch and restart sequence on each release is proved in Part 4.
+**Status**: decided; implemented in Phase 6 Parts 1, 3 and 4. The configuration route sits on the existing `/api` bridge beside the status route, `src/editor.js` wraps the optional `configEditor`, and the Settings page has an explicit Edit mode. Part 4 proved on disposable Hosts for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2` the configuration GET, field-error rejection, a valid POST that persisted and restarted the plugin, restoration, the listener-route save with lost-response re-read, and the overridden, conflict and activation-failure mappings. On `0.3.0-rc.2` a home-patch override was updated in the home patch; on the two older releases it was rejected with the overridden result (E-050).
 
 ### D-024. On save, should the plugin restart and reconnect or reconcile listeners live?
 
@@ -49,7 +49,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implemented in Phase 6 Parts 1 and 3. Listener fields stay ordinary, a changed save goes through `configEditor.edit`, and the form shows the restart through the shared restarting state. The live restart sequence is proved in Part 4.
+**Status**: decided; implemented in Phase 6 Parts 1, 3 and 4. Listener fields stay ordinary, a changed save goes through `configEditor.edit`, and the form shows the restart through the shared restarting state. Part 4 proved the live restart sequence on all three releases: a changed save persisted, the plugin restarted, the status route reported `listening` again, and an in-flight POST through a listener lost its response while the re-read confirmed the save. E-065's recovery-tick race was not observed.
 
 ### D-025. Should the status and configuration routes exist while no listener is configured?
 
@@ -71,7 +71,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implemented in Phase 6 Part 1. With the Fetch seam the empty configuration registers the effect and both routes, starts no listener, proxy, cookie session or TLS read, and checks the Host contract before the first save; without the seam it stays no-effect.
+**Status**: decided; implemented in Phase 6 Part 1 and proved live in Part 4. With the Fetch seam the empty configuration registers the effect and both routes, starts no listener, proxy, cookie session or TLS read, and checks the Host contract before the first save; without the seam it stays no-effect. Part 4 also proved on the three disposable Hosts that an empty configuration answered GET with `listeners: []` and `canEdit: true`, that the first listener could be saved from that state, and that the list could be cleared again.
 
 ### D-026. What should the composer presence indicator show, and can it open Settings?
 
@@ -94,7 +94,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implemented in Phase 6 Part 2. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store; the rendered indicator is checked in Part 4.
+**Status**: decided; implemented in Phase 6 Parts 2 and 4. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store. Part 4 found the client module in the served boot graph and its served output containing the `conversation.composer.dock` and `settings.section` registrations on all three releases, with the served conversation module declaring the slot; the rendered appearance was not checked because no browser control was available and remains for the owner's visual check.
 
 ### D-027. Should the declared DSH compatibility range change for these features?
 
@@ -117,7 +117,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; implementation in progress in Phase 6. `engines.dsh` stays `>=0.2.2-rc.5 <0.4.0`, and the editor and composer dock are optional checks from Parts 1 and 2. The real-Host proof on 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2 is Part 4.
+**Status**: decided; implemented and proved in Phase 6. `engines.dsh` stays `>=0.2.2-rc.5 <0.4.0`, and the editor and composer dock are optional checks from Parts 1 and 2. Part 4 proved both features on disposable Hosts for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`, including the differing home-patch behaviour on `0.3.0-rc.2`; no narrowing was needed. `0.2.3-alpha.4` remains a manual disposable-Host check with no blocking Compatibility job.
 
 ### D-028. Which version should this phase be released as?
 
@@ -140,7 +140,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; the owner cuts and publishes the release after implementation and merge.
+**Status**: decided; Phase 6 is implemented on `phase-6-listener-editing` and `0.4.0` is prepared in the README, architecture, security guide and release checklist. No agent cuts, tags, merges or publishes. The owner cuts and publishes `0.4.0` from `main` after the phase pull request merges.
 
 ### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
 
@@ -353,7 +353,7 @@ The Phase 4 decisions D-014 to D-020 follow.
 
 **Updated by**: D-021 for the client slot; the panel now registers in `settings.section` through `@deepseek-ai/dsh-client-ui-settings-general` rather than `settings.plugins.tab`. The route, polling and read-only design stand.
 
-**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implementation planned in Phase 6). The route, polling and status-snapshot choices stand; listener editing and a second configuration route are planned.
+**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implemented in Phase 6). The route, polling and status-snapshot choices stand; listener editing and a second configuration route are implemented.
 
 ### D-010. How should listener state be reported?
 
@@ -374,7 +374,7 @@ The Phase 4 decisions D-014 to D-020 follow.
 
 **Decided by**: the user, 2026-12-12.
 
-**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implementation planned in Phase 6). The panel and the no-agent-tool choice stand; editing the listeners from the panel is planned.
+**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implemented in Phase 6). The panel and the no-agent-tool choice stand; editing the listeners from the panel is implemented.
 
 ### D-011. What retry policy should a listener that cannot bind use?
 

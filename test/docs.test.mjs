@@ -15,6 +15,17 @@ const aclText = readFileSync(aclUrl, 'utf8')
 const readme = readFileSync(readmeUrl, 'utf8')
 const detail = readFileSync(detailUrl, 'utf8')
 
+/**
+ * Collapse Markdown whitespace so an assertion does not depend on where the
+ * prose wraps.
+ *
+ * @param {string} markdown
+ * @returns {string}
+ */
+function flat(markdown) {
+  return markdown.replace(/\s+/g, ' ')
+}
+
 test('the security guide has the required sections and covers the owner boundary', () => {
   assert.match(guide, /^# Security guidance$/m)
 
@@ -236,4 +247,39 @@ test('the guide describes listener editing under Settings and drops the Built-in
   assert.match(guide, /page under Settings, Portal listeners \(also on the Plugins page\)/)
   assert.match(guide, /An explicit Edit listeners mode/)
   assert.doesNotMatch(guide, /Built-in plugins/, 'the guide still names the removed path')
+})
+
+test('the security guide describes the configuration route boundary and its limits', () => {
+  const prose = flat(guide)
+
+  for (const phrase of [
+    'The listener configuration route, `/api/dsh-portal/config`, sits on the same `/api` bridge and inherits the same Host and Origin fence and browser authentication',
+    "POST validates a candidate, rejects a stale baseline and saves only through the Host's `configEditor.edit` service",
+    'The route exists only when the Host provides the exact Fetch seam',
+    'without it the plugin keeps its existing surface and registers no configuration route',
+    'Responses are uncached and contain no launch token, owner cookie, PEM content or stack trace',
+    'A save that restarts the plugin can lose its HTTP response',
+    'the page then re-reads the configuration under the same authentication before reporting success or failure',
+    'never retries a write automatically while one request is pending',
+    'every owner browser session can reach it, including one opened through a listener',
+    'it creates no unauthenticated surface',
+    'The plugin cannot distinguish a direct owner from a proxied owner without a new trust seam',
+    'on DSH 0.3.0-rc.2 a home-patch override may be updated in that home patch, while the older releases reject the override',
+    'It reads only the status route and never the configuration route',
+  ]) {
+    assert.ok(prose.includes(phrase), `the security guide no longer says: ${phrase}`)
+  }
+})
+
+test('the detail page records the prepared 0.4.0 release and the higher-layer override behaviour', () => {
+  const prose = flat(detail)
+
+  for (const phrase of [
+    'The first public release was `0.3.0`',
+    '`0.4.0` is prepared for the owner to cut after the Phase 6 pull request merges',
+    'A higher-layer override or a concurrent edit is refused with its own result',
+    'on DSH 0.3.0-rc.2 a home-patch override may be updated in that home patch, while the older releases reject the override',
+  ]) {
+    assert.ok(prose.includes(phrase), `the detail page no longer says: ${phrase}`)
+  }
 })

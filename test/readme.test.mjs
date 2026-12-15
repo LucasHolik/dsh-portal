@@ -23,6 +23,17 @@ function section(markdown, heading) {
 }
 
 /**
+ * Collapse Markdown whitespace so an assertion does not depend on where the
+ * prose wraps.
+ *
+ * @param {string} markdown
+ * @returns {string}
+ */
+function flat(markdown) {
+  return markdown.replace(/\s+/g, ' ')
+}
+
+/**
  * Return every shell command line inside a fenced `sh` block.
  *
  * @param {string} markdown
@@ -277,5 +288,114 @@ test('keeps the registry install primary and scoped, with the tarball as an alte
     readme,
     /The distribution name is `@lucasholik\/dsh-portal`/,
     'the README does not state the distribution name',
+  )
+})
+
+test('documents listener editing, the configuration route boundary and the indicator', () => {
+  const prose = flat(readme)
+
+  for (const phrase of [
+    'An explicit Edit listeners mode changes the address, port, allowlist and TLS certificate and key paths, and adds or removes listeners',
+    'Every changed configuration restarts the plugin',
+    'If a save response is lost',
+    'the form re-reads before deciding',
+    'Higher-layer overrides and concurrent edits are refused',
+    "Saves go only through the Host's configuration editor",
+    'the plugin never writes `cordis.patch.yml` directly',
+    'The configuration route sits on the same owner-authenticated `/api` bridge as the rest of the GUI',
+    'a client that can reach a listener already holds owner-level access',
+    'the plugin adds no second authentication layer',
+    'a compact, non-interactive indicator',
+    'loading, active, partly active, unavailable, not configured, status unavailable and restarting',
+    'never opens Settings and never changes anything',
+  ]) {
+    assert.ok(prose.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
+})
+
+test('records the extended smoke summary, the manual check and the served indicator evidence', () => {
+  const compatibility = section(readme, 'Compatibility')
+  const smokeSummary = 'install=bundle retry=ok status=ok proxy=ok config=ok edit=ok'
+
+  /**
+   * @param {string} version
+   * @returns {string}
+   */
+  function rowFor(version) {
+    const row = compatibility.split('\n').find((line) => line.startsWith(`| \`${version}\``))
+    assert.ok(row, `the compatibility table has no ${version} row`)
+    return row
+  }
+
+  assert.ok(
+    rowFor('0.2.2-rc.5').includes(smokeSummary),
+    'the floor row has no extended disposable-Host smoke summary',
+  )
+  assert.match(
+    rowFor('0.2.2-rc.5'),
+    /disposable-Host smoke pass/,
+    'the floor row no longer records the smoke pass',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /Same default suite and smoke/,
+    'the manual release no longer records the same smoke coverage',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /tested manually/,
+    'the manual release row does not say it was tested manually',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /no blocking job/,
+    'the manual release row does not record the absent blocking job',
+  )
+  assert.match(
+    rowFor('0.3.0-rc.2'),
+    /client module is served with the `settings\.section` and `conversation\.composer\.dock` registrations/,
+    'the newest supported release row no longer records the served client and slot evidence',
+  )
+  assert.match(
+    rowFor('0.3.0-rc.2'),
+    /Default suite and smoke/,
+    'the newest supported release row no longer records the smoke coverage',
+  )
+  assert.match(
+    flat(compatibility),
+    /`0\.2\.3-alpha\.4` is in range and is checked manually on disposable Hosts; it has no blocking job/,
+    'the compatibility prose no longer records the manual release and absent blocking job',
+  )
+})
+
+test('documents 0.4.0 as the next release while the published tarball example stays at 0.3.0', () => {
+  const prose = flat(readme)
+
+  assert.ok(
+    prose.includes('The first public release was `0.3.0`'),
+    'the README no longer records the first public release',
+  )
+  assert.ok(
+    prose.includes(
+      'The next release is `0.4.0`, cut by the owner from `main` after the Phase 6 pull request merges',
+    ),
+    'the README does not record 0.4.0 as the next release',
+  )
+  assert.ok(
+    prose.includes('user-scripts/release.sh 0.4.0'),
+    'the release helper example does not use 0.4.0',
+  )
+  assert.ok(
+    prose.includes('user-scripts\\release.bat 0.4.0'),
+    'the Windows release helper example does not use 0.4.0',
+  )
+  assert.ok(
+    prose.includes('lucasholik-dsh-portal-0.3.0.tgz'),
+    'the published tarball example no longer uses 0.3.0',
+  )
+  assert.doesNotMatch(
+    readme,
+    /lucasholik-dsh-portal-0\.4\.0\.tgz/,
+    'the tarball example claims a 0.4.0 package that has not been published',
   )
 })
