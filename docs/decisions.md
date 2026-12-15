@@ -2,9 +2,145 @@
 
 ## Open
 
-None. The Phase 5 decisions D-021 and D-022 are closed below.
+None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below.
 
 ## Closed
+
+### D-023. Should the Portal listeners page edit listener configuration, and through what write path and scope?
+
+**Question**: should the owner be able to change the plugin's listeners from the Settings page, and if so which fields, how are TLS paths edited, and how does a save reach the profile without the plugin rewriting the patch file?
+
+**Context**: D-010 and D-013 made the page read-only and left editing in the profile's `cordis.patch.yml`. DSH provides `configEditor.edit(entry, change)` and the plugin can use `ctx.fiber.entry`. `configEditor` is in `dsh-base` on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`; the `edit` signature is the same, although `0.3.0-rc.2` can write the home patch when a home patch overrides the row and the older releases reject a higher-layer override. Exact `/api` Fetch routes accept `GET`, `HEAD` and `POST` only, are owner-only and sit behind the existing Host/Origin and browser-authentication fence. The plugin must never rewrite `cordis.patch.yml` itself. TLS is configured as two Host file paths today; a browser file picker cannot reveal a Host path, and uploading key material would add a credential store outside this design. A client that can reach a listener is already owner-level, so the plugin cannot distinguish a direct owner from a proxied owner without a new trust seam.
+
+**Options**:
+
+- A. Add an explicit Edit mode to the Portal listeners page using `configEditor.edit` through a new exact GET/POST route on the existing `/api` bridge. Edit address, port, allowlist, TLS certificate and key paths, and add or remove listeners. Keep TLS as Host path text inputs. Keep `src/config.js` validation, add shared activation validation and return field-keyed errors. Confirm destructive changes and check the loaded baseline for concurrent edits. The page degrades to read-only when `configEditor` or `ctx.fiber.entry` is absent. Accept that any owner session, including one through a listener, can edit, and state that in the security guide.
+- B. Same write path but a smaller scope, for example only address, port and allowlist, leaving TLS and adding or removing listeners in the patch file. Smaller form and fewer destructive paths, but the owner still has to hand-edit some common uses.
+- C. Keep the page read-only and continue editing the profile patch by hand.
+- D. Same as A but with a native file picker or upload for TLS. Not recommended: browser File objects do not expose Host paths, and storing private key material would require a new credential or file store and a new dependency-shaped design.
+
+**Recommendation**: A. It removes the manual patch edit for every supported field, uses the Host's own configuration editor and authentication fence, and keeps the existing validation as the single source of truth without adding a dependency. TLS paths fit the plugin's current read-once file model, and the write path is owner-only by construction.
+
+**Choice**: A. Add an explicit Edit mode using `configEditor.edit` through a new exact GET/POST route on the existing `/api` bridge; edit address, port, allowlist, TLS certificate and key paths, and add or remove listeners; keep TLS as Host path text inputs; keep `src/config.js` validation and return field-keyed errors; confirm destructive changes and check the loaded baseline; degrade to read-only when `configEditor` or `ctx.fiber.entry` is absent; document that an owner session through a listener can edit.
+
+**Reason**: This removes the manual patch edit for every supported field, uses the Host's own configuration editor and authentication fence, and keeps the existing validation as the source of truth without adding a dependency. TLS paths fit the plugin's read-once file model, and the write path remains owner-only.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; implemented in Phase 6 Parts 1, 3 and 4. The configuration route sits on the existing `/api` bridge beside the status route, `src/editor.js` wraps the optional `configEditor`, and the Settings page has an explicit Edit mode. Part 4 proved on disposable Hosts for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2` the configuration GET, field-error rejection, a valid POST that persisted and restarted the plugin, restoration, the listener-route save with lost-response re-read, and the overridden, conflict and activation-failure mappings. On `0.3.0-rc.2` a home-patch override was updated in the home patch; on the two older releases it was rejected with the overridden result (E-050).
+
+### D-024. On save, should the plugin restart and reconnect or reconcile listeners live?
+
+**Question**: when the listener configuration changes, should every save take the normal Loader lifecycle and restart the plugin, or should the listeners be updated in place?
+
+**Context**: `configEditor.edit` keeps the normal lifecycle for ordinary fields, so the plugin restarts and rebuilds its listeners. A field declared `.volatile()` updates in place and is read with `config.field.get()`. The plugin has no `Config` export today and validates in `src/config.js` and at activation. Live reconciliation would need a `Config` schema with volatile fields, a new diff and state-machine path for add, remove, TLS, allowlist and rebind, and probably an import of a DSH schema package, which conflicts with the no-runtime-dependency choice. The Settings page runs on the Host origin and survives a plugin restart; clients that reach the portal through a listener briefly disconnect and can reconnect. The plugin's disposal already closes listeners and cleans up sockets.
+
+**Options**:
+
+- A. Ordinary fields and a plugin restart on every save. Clients on portal listeners reconnect. Show clear restart feedback and disconnect warning. No new dependency and no new configuration schema.
+- B. Declare listener fields volatile and reconcile listeners live. Avoids disconnects for allowlist-only changes, but requires a `Config` schema export, a new lifecycle path and much more risk in the proxy, TLS and socket teardown.
+- C. Hybrid: allowlist volatile, endpoint and TLS changes restart. The most code and the most cases to test.
+
+**Recommendation**: A. It uses the configuration editor's supported lifecycle, reuses the existing transactional activation and disposal, and keeps the change small. The UI can make the restart and brief disconnect explicit. Live reconciliation remains a later decision if disconnects prove painful.
+
+**Choice**: A. Keep ordinary configuration fields, so every save restarts the plugin and portal clients reconnect; show clear restart feedback and a disconnect warning.
+
+**Reason**: This uses the supported `configEditor` lifecycle and the existing transactional activation and disposal, and it needs no `Config` schema or new dependency. Live reconciliation would require schema and import work that conflicts with the current constraints.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; implemented in Phase 6 Parts 1, 3 and 4. Listener fields stay ordinary, a changed save goes through `configEditor.edit`, and the form shows the restart through the shared restarting state. Part 4 proved the live restart sequence on all three releases: a changed save persisted, the plugin restarted, the status route reported `listening` again, and an in-flight POST through a listener lost its response while the re-read confirmed the save. E-065's recovery-tick race was not observed.
+
+### D-025. Should the status and configuration routes exist while no listener is configured?
+
+**Question**: the bundle inserts `listeners: []` and D-004 starts nothing in that state. Should the plugin still register its status and edit routes so the owner can add the first listener from Settings?
+
+**Context**: D-013 registers the status route only inside the listener effect, and activation returns before registering an effect when the listener list is empty. Without a route, the Settings page cannot add the first listener and must fall back to editing `cordis.patch.yml`, which is exactly the manual step this phase removes. Registering routes while empty changes the empty-configuration expectation in `test/status.test.mjs` when the Fetch seam exists, but it starts no listener, no proxy and no TLS read. `test/index.test.mjs` has no Fetch seam in its fake context and can keep its no-effect expectation.
+
+**Options**:
+
+- A. Register the effect and both routes when the listener list is empty and the Fetch seam exists, start no listener, and report an empty list. Keep the empty list on disk until the first save. Without the Fetch seam keep the current no-effect behaviour. Do not probe the entry-URL seam until a non-empty configuration is saved.
+- B. Keep the current no-effect behaviour. The page can only edit a configuration that already has at least one listener; adding the first listener remains a manual patch edit.
+- C. Register the routes from a separate always-on plugin row or bundle. More packaging and composition, and the same routes would need to be owned outside the listener effect.
+
+**Recommendation**: A. It makes the default installed state editable and keeps D-004's "start nothing" promise; only the route registration changes.
+
+**Choice**: A. Register the effect and both routes when the listener list is empty and the Fetch seam exists, start no listener, and keep the empty list until the first save. Without the Fetch seam keep the current no-effect behaviour. Do not probe the entry-URL seam until a non-empty configuration is saved.
+
+**Reason**: This makes the installed default editable while keeping D-004's promise that an empty configuration starts nothing. Only the route registration and the empty-configuration expectation in `test/status.test.mjs` change.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; implemented in Phase 6 Part 1 and proved live in Part 4. With the Fetch seam the empty configuration registers the effect and both routes, starts no listener, proxy, cookie session or TLS read, and checks the Host contract before the first save; without the seam it stays no-effect. Part 4 also proved on the three disposable Hosts that an empty configuration answered GET with `listeners: []` and `canEdit: true`, that the first listener could be saved from that state, and that the list could be cleared again.
+
+### D-026. What should the composer presence indicator show, and can it open Settings?
+
+**Question**: what should the chat indicator display for the portal, in which states, and should it be interactive?
+
+**Context**: the live `0.3.0-rc.2` client has the session-scoped `conversation.composer.dock` slot, described as "Ambient entries below the composer card", with `activity` at order 0 and `usage` at order 1. The slot exists on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2` with no owner props. No documented client API opens Settings from an arbitrary component; `openSettings` is an owner prop of the `settings.launcher` and `settings.notice` slots, `ctx.layout.selectPanel` selects registered main panels, and `settings.open` is a shortcut command. The indicator can show the shared status reading without a new transport.
+
+**Options**:
+
+- A. Add a compact, non-interactive indicator at order 2. Show loading, active, partly active (at least one listening plus one retrying or failed), unavailable (none listening), not configured (zero listeners), status unavailable (the route is absent) and restarting (after a save). Use a short label and detail or title text with listener counts; keep an accessible label when narrow screens hide the detail. It never opens Settings.
+- B. Show the indicator only when at least one listener is configured, hiding the empty and route-unavailable states. Less noise, but the owner cannot tell "not configured" from "plugin absent".
+- C. Make it interactive and link to Settings. Not possible through a documented API; it would need DOM access, a replacement launcher or a new published extension, all of which are out of scope.
+- D. Put the indicator in another slot, such as the sidebar. Not the requested location.
+
+**Recommendation**: A. It gives an honest ambient state, remains useful when the plugin is installed but unconfigured, and stays within the documented slot and client API. The indicator must not pretend it can navigate to Settings.
+
+**Choice**: A. Add a compact, non-interactive indicator at order 2 in `conversation.composer.dock`. Show loading, active, partly active, unavailable, not configured, status unavailable and restarting, with listener counts in the detail; keep an accessible label on narrow screens; never open Settings.
+
+**Reason**: This gives an honest ambient state, remains useful when the plugin is installed but unconfigured, and stays within the documented slot and client API. No documented client API opens Settings, so the indicator must not pretend it can navigate there.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; implemented in Phase 6 Parts 2 and 4. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store. Part 4 found the client module in the served boot graph and its served output containing the `conversation.composer.dock` and `settings.section` registrations on all three releases, with the served conversation module declaring the slot; the rendered appearance was not checked because no browser control was available and remains for the owner's visual check.
+
+### D-027. Should the declared DSH compatibility range change for these features?
+
+**Question**: keep `engines.dsh` as `>=0.2.2-rc.5 <0.4.0`, or narrow it for the new features?
+
+**Context**: `configEditor` is in `dsh-base` on all three tested releases and the `edit` contract matches. `conversation.composer.dock` exists in the conversation package on all three. The 0.3.0-rc.2 editor can write the home patch when the home patch overrides the row; the older releases reject that override. The new features check for the editor and the slot optionally, so a Host without them keeps working with reduced functionality. The older versions have not yet been run as Hosts for these features.
+
+**Options**:
+
+- A. Keep the range and the optional behaviour. The features degrade to a read-only settings page and no indicator when a Host lacks the surface. Prove the range on disposable Hosts before the release claims it.
+- B. Narrow to `>=0.3.0-rc.2 <0.4.0`, dropping the floor to simplify the editor assumptions and the home-patch story.
+- C. Narrow to `>=0.2.3-alpha.4 <0.4.0`, dropping only `0.2.2-rc.5`.
+- D. Widen to the 0.4 line. Needs a new compatibility matrix and is outside this phase.
+
+**Recommendation**: A. The surfaces exist across the tested range, the optional checks are small and the floor is the only currently tested compatibility evidence. A narrowing would need its own evidence and would drop working releases.
+
+**Choice**: A. Keep `engines.dsh` at `>=0.2.2-rc.5 <0.4.0` and use optional checks for the editor and the composer dock slot. Degrade to a read-only page or no indicator when a surface is missing. Prove the older releases on disposable Hosts before the release claims the range.
+
+**Reason**: The editor and slot contracts exist across the tested range, the optional checks are small, and the floor is the only currently tested compatibility evidence. Narrowing would need its own evidence and would drop working releases.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; implemented and proved in Phase 6. `engines.dsh` stays `>=0.2.2-rc.5 <0.4.0`, and the editor and composer dock are optional checks from Parts 1 and 2. Part 4 proved both features on disposable Hosts for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`, including the differing home-patch behaviour on `0.3.0-rc.2`; no narrowing was needed. `0.2.3-alpha.4` remains a manual disposable-Host check with no blocking Compatibility job.
+
+### D-028. Which version should this phase be released as?
+
+**Question**: should the next release be a minor `0.4.0`, a patch `0.3.1`, or something else?
+
+**Context**: `0.3.0` is published and tagged. The repository's `0.x` policy says a minor release may change behaviour or the configuration shape, a patch fixes a bug, a documentation error or a packaging mistake without changing configuration or listener behaviour, and a major release is reserved for a stable interface. Phase 6 adds a write capability, a new route and a new indicator, and it changes the read-only panel behaviour. The release helper is manual and the owner publishes; no agent publishes.
+
+**Options**:
+
+- A. `0.4.0` minor release, cut by the owner from `main` after the phase merges.
+- B. `0.3.1` patch release. Not consistent with the policy because this phase adds features and changes behaviour.
+- C. `1.0.0` major release. Premature while the plugin interface and the DSH contract are still moving.
+- D. Defer the number until implementation is complete. The release notes and README can be prepared without a final number.
+
+**Recommendation**: A. Under the published `0.x` policy the new features and the changed panel behaviour are a minor release, and `0.4.0` follows `0.3.0`.
+
+**Choice**: A. Release Phase 6 as `0.4.0`, cut by the owner from `main` after the phase merges.
+
+**Reason**: Under the published `0.x` policy the new features and the changed panel behaviour are a minor release, and `0.4.0` follows `0.3.0`. The owner publishes manually; no agent merges or publishes.
+
+**Decided by**: the user, 2026-12-15.
+
+**Status**: decided; Phase 6 is implemented on `phase-6-listener-editing` and `0.4.0` is prepared in the README, architecture, security guide and release checklist. No agent cuts, tags, merges or publishes. The owner cuts and publishes `0.4.0` from `main` after the phase pull request merges.
 
 ### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
 
@@ -217,6 +353,8 @@ The Phase 4 decisions D-014 to D-020 follow.
 
 **Updated by**: D-021 for the client slot; the panel now registers in `settings.section` through `@deepseek-ai/dsh-client-ui-settings-general` rather than `settings.plugins.tab`. The route, polling and read-only design stand.
 
+**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implemented in Phase 6). The route, polling and status-snapshot choices stand; listener editing and a second configuration route are implemented.
+
 ### D-010. How should listener state be reported?
 
 **Question**: how should the plugin report whether each listener is starting, listening, retrying or failed?
@@ -235,6 +373,8 @@ The Phase 4 decisions D-014 to D-020 follow.
 **Reason**: the user wants the listener state and the configured allowlist visible in the GUI. The panel is the human-facing surface and needs no LLM. The agent does not need the listener state, and a model-facing tool would add prompt surface for a question the user can answer in the panel. The panel ships in the same bundle and loads in the existing Web GUI, so installation stays a normal `dsh plugin add`; it needs a client module, a slot, a Host-to-client data path and a UI review. The logs remain for headless diagnosis.
 
 **Decided by**: the user, 2026-12-12.
+
+**Superseded for the read-only aspect by**: D-023 (closed 2026-12-15; implemented in Phase 6). The panel and the no-agent-tool choice stand; editing the listeners from the panel is implemented.
 
 ### D-011. What retry policy should a listener that cannot bind use?
 

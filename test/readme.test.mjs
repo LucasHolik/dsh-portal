@@ -23,6 +23,34 @@ function section(markdown, heading) {
 }
 
 /**
+ * Return the body of a third-level section, without the next heading.
+ *
+ * @param {string} markdown
+ * @param {string} heading
+ * @returns {string}
+ */
+function subsection(markdown, heading) {
+  const start = markdown.indexOf(`### ${heading}\n`)
+  assert.notEqual(start, -1, `the README has no "${heading}" subsection`)
+  const ends = [markdown.indexOf('\n### ', start + 1), markdown.indexOf('\n## ', start + 1)].filter(
+    (index) => index !== -1,
+  )
+  const end = ends.length === 0 ? -1 : Math.min(...ends)
+  return markdown.slice(start, end === -1 ? undefined : end)
+}
+
+/**
+ * Collapse Markdown whitespace so an assertion does not depend on where the
+ * prose wraps.
+ *
+ * @param {string} markdown
+ * @returns {string}
+ */
+function flat(markdown) {
+  return markdown.replace(/\s+/g, ' ')
+}
+
+/**
  * Return every shell command line inside a fenced `sh` block.
  *
  * @param {string} markdown
@@ -37,6 +65,7 @@ function shellCommands(markdown) {
 
 const installSection = section(readme, installHeading)
 const installCommands = shellCommands(installSection)
+const localCheckoutSection = subsection(readme, 'Try the local checkout')
 
 test('documents that a profile must contain the web app and how a CLI-only user creates one', () => {
   assert.match(
@@ -139,6 +168,107 @@ test('says the desktop profile is managed by the Desktop app', () => {
     /managed exclusively by the Electron application/,
     'the README does not record the refused desktop bootstrap',
   )
+})
+
+test('documents trying the local checkout through the install script and its review steps', () => {
+  assert.match(
+    localCheckoutSection,
+    /user-scripts\/install-local\.sh/,
+    'the README does not name the POSIX local-checkout install script',
+  )
+  assert.match(
+    localCheckoutSection,
+    /user-scripts\\install-local\.bat/,
+    'the README does not name the Windows local-checkout install script',
+  )
+  assert.match(
+    localCheckoutSection,
+    /defaults to the `desktop` profile/,
+    'the README does not say the local install defaults to the desktop profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /accepts `--profile <name>`/,
+    'the README does not say the local install accepts a custom profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /runs `dsh plugin --profile <name> add <checkout>`/,
+    'the README does not show the plugin add command the script runs',
+  )
+  assert.match(
+    localCheckoutSection,
+    /verifies the composed profile contains the `dsh-portal` row/,
+    'the README does not say the local install verifies the composed profile',
+  )
+  assert.match(
+    localCheckoutSection,
+    /Pass `--dsh <path>` or `--dsh-prefix <dir>`/,
+    'the README does not show how to point the script at a non-PATH DSH',
+  )
+  assert.match(
+    localCheckoutSection,
+    /warns that the Desktop app must be fully quit before a CLI install into the `desktop` profile/,
+    'the README does not record the desktop quit requirement for the local install',
+  )
+  assert.match(
+    localCheckoutSection,
+    /open Settings, then Portal listeners/,
+    'the README does not direct the reader to Settings then Portal listeners',
+  )
+  assert.match(
+    localCheckoutSection,
+    /also appears on the Plugins page/,
+    'the README does not say the page also appears on the Plugins page',
+  )
+  assert.match(
+    localCheckoutSection,
+    /Select Edit listeners to open the form/,
+    'the README does not say to select Edit listeners to open the form',
+  )
+  assert.match(
+    localCheckoutSection,
+    /The compact indicator appears beneath the chat composer in a session/,
+    'the README does not place the composer indicator in a session',
+  )
+  assert.match(
+    localCheckoutSection,
+    /The installed bundle links to this checkout/,
+    'the README does not say the installed bundle links to the checkout',
+  )
+  assert.match(
+    localCheckoutSection,
+    /later source changes load on the next app or Host reload/,
+    'the README does not say when source changes load from the linked checkout',
+  )
+})
+
+test('explains how a listener works and the limits of the local helper', () => {
+  const listenerSection = flat(subsection(readme, 'How a listener works'))
+
+  for (const phrase of [
+    'The plugin runs inside the DeepSeek Harness Host on this machine',
+    'A listener is an address and port on this machine that serves the already-running GUI',
+    'Your phone or another computer is only the browser client',
+    'The default `listeners: []` starts no listener and exposes nothing',
+    "**Address**: an address that belongs to this machine: `127.0.0.1` for use with `tailscale serve`, the machine's tailnet address, or a LAN address. Do not enter the phone's or client's address.",
+    'With no rules, every address that can reach the port is allowed',
+    'Each rule is an IPv4 or IPv6 literal or CIDR',
+    'Behind `tailscale serve`, every client appears as `127.0.0.1`, so use tailnet ACLs instead',
+    'any client that can reach it has owner-level access to this machine',
+    'Keep it on loopback or a private network',
+  ]) {
+    assert.ok(listenerSection.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
+
+  const local = flat(localCheckoutSection)
+  for (const phrase of [
+    'The helper only installs the bundle and verifies the profile',
+    'It does not start DSH, create a listener or write profile files',
+    'A custom profile must already contain the web app',
+  ]) {
+    assert.ok(local.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
 })
 
 test('documents the named-profile boot command with the web app flags', () => {
@@ -277,5 +407,114 @@ test('keeps the registry install primary and scoped, with the tarball as an alte
     readme,
     /The distribution name is `@lucasholik\/dsh-portal`/,
     'the README does not state the distribution name',
+  )
+})
+
+test('documents listener editing, the configuration route boundary and the indicator', () => {
+  const prose = flat(readme)
+
+  for (const phrase of [
+    'An explicit Edit listeners mode changes the address, port, allowlist and TLS certificate and key paths, and adds or removes listeners',
+    'Every changed configuration restarts the plugin',
+    'If a save response is lost',
+    'the form re-reads before deciding',
+    'Higher-layer overrides and concurrent edits are refused',
+    "Saves go only through the Host's configuration editor",
+    'the plugin never writes `cordis.patch.yml` directly',
+    'The configuration route sits on the same owner-authenticated `/api` bridge as the rest of the GUI',
+    'a client that can reach a listener already holds owner-level access',
+    'the plugin adds no second authentication layer',
+    'a compact, non-interactive indicator',
+    'loading, active, partly active, unavailable, not configured, status unavailable and restarting',
+    'never opens Settings and never changes anything',
+  ]) {
+    assert.ok(prose.includes(phrase), `the README no longer documents: ${phrase}`)
+  }
+})
+
+test('records the extended smoke summary, the manual check and the served indicator evidence', () => {
+  const compatibility = section(readme, 'Compatibility')
+  const smokeSummary = 'install=bundle retry=ok status=ok proxy=ok config=ok edit=ok'
+
+  /**
+   * @param {string} version
+   * @returns {string}
+   */
+  function rowFor(version) {
+    const row = compatibility.split('\n').find((line) => line.startsWith(`| \`${version}\``))
+    assert.ok(row, `the compatibility table has no ${version} row`)
+    return row
+  }
+
+  assert.ok(
+    rowFor('0.2.2-rc.5').includes(smokeSummary),
+    'the floor row has no extended disposable-Host smoke summary',
+  )
+  assert.match(
+    rowFor('0.2.2-rc.5'),
+    /disposable-Host smoke pass/,
+    'the floor row no longer records the smoke pass',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /Same default suite and smoke/,
+    'the manual release no longer records the same smoke coverage',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /tested manually/,
+    'the manual release row does not say it was tested manually',
+  )
+  assert.match(
+    rowFor('0.2.3-alpha.4'),
+    /no blocking job/,
+    'the manual release row does not record the absent blocking job',
+  )
+  assert.match(
+    rowFor('0.3.0-rc.2'),
+    /client module is served with the `settings\.section` and `conversation\.composer\.dock` registrations/,
+    'the newest supported release row no longer records the served client and slot evidence',
+  )
+  assert.match(
+    rowFor('0.3.0-rc.2'),
+    /Default suite and smoke/,
+    'the newest supported release row no longer records the smoke coverage',
+  )
+  assert.match(
+    flat(compatibility),
+    /`0\.2\.3-alpha\.4` is in range and is checked manually on disposable Hosts; it has no blocking job/,
+    'the compatibility prose no longer records the manual release and absent blocking job',
+  )
+})
+
+test('documents 0.4.0 as the next release while the published tarball example stays at 0.3.0', () => {
+  const prose = flat(readme)
+
+  assert.ok(
+    prose.includes('The first public release was `0.3.0`'),
+    'the README no longer records the first public release',
+  )
+  assert.ok(
+    prose.includes(
+      'The next release is `0.4.0`, cut by the owner from `main` after the Phase 6 pull request merges',
+    ),
+    'the README does not record 0.4.0 as the next release',
+  )
+  assert.ok(
+    prose.includes('user-scripts/release.sh 0.4.0'),
+    'the release helper example does not use 0.4.0',
+  )
+  assert.ok(
+    prose.includes('user-scripts\\release.bat 0.4.0'),
+    'the Windows release helper example does not use 0.4.0',
+  )
+  assert.ok(
+    prose.includes('lucasholik-dsh-portal-0.3.0.tgz'),
+    'the published tarball example no longer uses 0.3.0',
+  )
+  assert.doesNotMatch(
+    readme,
+    /lucasholik-dsh-portal-0\.4\.0\.tgz/,
+    'the tarball example claims a 0.4.0 package that has not been published',
   )
 })

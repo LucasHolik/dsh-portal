@@ -1,16 +1,15 @@
-import { createPrivateKey, X509Certificate } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
-import { BlockList, isIP } from 'node:net'
 import { createAllowGuard } from './allowlist.js'
 import { probeCompatibility } from './compat.js'
-import { ConfigError, resolveConfig } from './config.js'
+import { resolveConfig } from './config.js'
 import { createCookieSession } from './cookie.js'
 import { createDeniedSocketTracker } from './denied-sockets.js'
+import { createConfigurationEditor, EditorError } from './editor.js'
 import { createListenerSupervisor } from './listener.js'
 import { createProxyHandler } from './proxy.js'
 import { createUpgradeHandler } from './upgrade.js'
+import { validateListeners } from './validate.js'
 
 export const inject = ['webServer', 'connection']
 
@@ -19,6 +18,12 @@ const DENIED_BODY = 'dsh-portal: address not allowed\n'
 
 /** The exact path of the read-only status route on the Host's `/api` bridge. */
 const STATUS_PATH = '/api/dsh-portal/status'
+
+/** The exact path of the listener configuration route on the same bridge. */
+const CONFIG_PATH = '/api/dsh-portal/config'
+
+/** The largest JSON body the configuration route accepts. */
+const MAX_CONFIG_BODY_BYTES = 64 * 1024
 
 /**
  * @typedef {object} PortalLogger
@@ -52,6 +57,8 @@ const STATUS_PATH = '/api/dsh-portal/status'
  * @property {{ getOrigin: () => string }} webServer Host web server service.
  * @property {{ authenticatedUrl?: (url: string) => string, fetch?: PortalFetchRegistry }} connection Host connection service.
  * @property {(thisArg: unknown, event: string, ...args: unknown[]) => void} [emit] Host event emitter.
+ * @property {(name: string) => unknown} [get] Host service lookup.
+ * @property {{ entry?: object }} [fiber] Current plugin fiber.
  */
 
 /**
@@ -82,7 +89,9 @@ const STATUS_PATH = '/api/dsh-portal/status'
  * probed and the self-proxy check runs, all before any effect is registered.
  * A listener that cannot bind is supervised by `src/listener.js`, so the Host
  * stays up and a retryable failure recovers without a restart. An empty
- * listener list starts nothing and registers nothing.
+ * listener list starts nothing; when the exact Fetch seam exists it still
+ * registers the effect and the status and configuration routes so the owner can
+ * add the first listener from Settings (D-025).
  *
  * @param {PortalContext} ctx
  * @param {unknown} config
@@ -90,22 +99,52 @@ const STATUS_PATH = '/api/dsh-portal/status'
  */
 export function apply(ctx, config, tuning = {}) {
   const { listeners } = resolveConfig(config)
-  if (listeners.length === 0) return
+  const hasFetchSeam = typeof ctx.connection?.fetch?.register === 'function'
+
+  if (listeners.length === 0) {
+    // Without the Fetch seam an empty configuration stays a no-effect
+    // registration. With it, both routes exist so the first listener can be
+    // added later, but no listener, proxy, session or TLS read is prepared and
+    // the entry-URL seam is not probed until a save actually needs it.
+    if (!hasFetchSeam) return
+
+    const editor = createConfigurationEditor({ ctx, origin: null, listeners })
+    ctx.effect(() => {
+      const disposeRoutes = registerRoutes(ctx, {
+        status: () => [],
+        editor,
+        configRoute: exposesConfigSurface(ctx),
+      })
+      /** @type {Promise<void> | null} */
+      let disposal = null
+
+      return () => {
+        if (disposal !== null) return disposal
+        let routesDisposal
+        try {
+          routesDisposal = disposeRoutes?.()
+        } catch {
+          routesDisposal = undefined
+        }
+        disposal = Promise.resolve(routesDisposal).then(
+          () => undefined,
+          () => undefined,
+        )
+        return disposal
+      }
+    }, 'dsh-portal.listeners')
+    return
+  }
 
   // The probe captures the origin and its resolver once, so every later step
   // and every retry uses the same values even if the Host changes its mind in
   // the meantime.
   const { origin, resolveEntryUrl } = probeCompatibility(ctx)
-  rejectSelfProxy(listeners, origin)
 
   // Read and validate the TLS pair once per listener, before the first server
   // exists. Every attempt then builds its server from the same buffers, so a
   // retry never touches the files (E-023).
-  /** @type {Map<ListenerConfig, { cert: Buffer, key: Buffer }>} */
-  const tlsMaterial = new Map()
-  for (const listener of listeners) {
-    if (listener.tls !== undefined) tlsMaterial.set(listener, readTlsPair(listener.tls))
-  }
+  const tlsMaterial = validateListeners(listeners, origin)
 
   const session = createCookieSession({
     origin,
@@ -143,9 +182,14 @@ export function apply(ctx, config, tuning = {}) {
         ),
     })
 
-    // The panel reads this route from a browser on the same origin. The body is
-    // the supervisor's token-free snapshot and is never cached.
-    const unregisterStatus = registerStatusRoute(ctx, () => supervisor.status())
+    // The panel reads the status route from a browser on the same origin. The
+    // body is the supervisor's token-free snapshot and is never cached. The
+    // configuration route sits beside it on the same authenticated bridge.
+    const disposeRoutes = registerRoutes(ctx, {
+      status: () => supervisor.status(),
+      editor: createConfigurationEditor({ ctx, origin, listeners }),
+      configRoute: exposesConfigSurface(ctx),
+    })
     /** @type {Promise<void> | null} */
     let disposal = null
 
@@ -154,20 +198,20 @@ export function apply(ctx, config, tuning = {}) {
 
       // Upgraded sockets are no longer tracked by the HTTP server, so the
       // relay and the denial tracker must release them before the listeners
-      // close. The status disposer may return a promise on 0.3; start it now,
-      // close the listeners synchronously, then await it without letting a
+      // close. A route disposer may return a promise on 0.3; start both now,
+      // close the listeners synchronously, then await them without letting a
       // rejection interrupt the rest of the disposal.
       upgrade.close()
       deniedUpgrades.close()
-      let statusDisposal
+      let routesDisposal
       try {
-        statusDisposal = unregisterStatus?.()
+        routesDisposal = disposeRoutes?.()
       } catch {
-        statusDisposal = undefined
+        routesDisposal = undefined
       }
       supervisor.close()
 
-      disposal = Promise.resolve(statusDisposal).then(
+      disposal = Promise.resolve(routesDisposal).then(
         () => undefined,
         () => undefined,
       )
@@ -200,100 +244,264 @@ function registerStatusRoute(ctx, status) {
 }
 
 /**
- * Reject a listener that would bind the same endpoint the proxy dials.
- * Addresses are compared in their canonical forms, including IPv4-mapped IPv6
- * and the `localhost` spelling, so an equivalent spelling cannot slip past.
+ * Register the owner-authenticated listener configuration route on the same
+ * `/api` bridge as the status route. It exists only when the exact Fetch seam
+ * exists, so a Host without it stays active with the old surface.
  *
- * @param {ListenerConfig[]} listeners
- * @param {string} origin Captured, validated Host origin.
- * @throws {ConfigError} When `listeners[n]` targets the origin itself.
+ * @param {PortalContext} ctx
+ * @param {ReturnType<typeof createConfigurationEditor>} editor
+ * @returns {(() => void | Promise<void>) | null} Route disposer, or null when the seam is absent.
  */
-function rejectSelfProxy(listeners, origin) {
-  /** @type {URL} */
-  let originUrl
-  try {
-    originUrl = new URL(origin)
-  } catch {
-    // The compatibility probe already rejected an unparseable origin.
-    return
-  }
+function registerConfigRoute(ctx, editor) {
+  if (typeof ctx.connection?.fetch?.register !== 'function') return null
 
-  const originPort =
-    originUrl.port === '' ? (originUrl.protocol === 'https:' ? 443 : 80) : Number(originUrl.port)
-
-  listeners.forEach((listener, index) => {
-    if (listener.port !== originPort) return
-    if (!addressesMatch(listener.address, originUrl.hostname)) return
-
-    const field = `listeners[${index}]`
-    throw new ConfigError(
-      field,
-      `${field} targets the Host origin ${originUrl.host}; the proxy cannot forward to itself`,
-    )
+  return ctx.connection.fetch.register({
+    path: CONFIG_PATH,
+    methods: ['GET', 'POST'],
+    requestBody: 'buffered',
+    fetch: (request) => handleConfigRequest(request, editor),
   })
 }
 
 /**
- * @param {string} bound Configured listener address.
- * @param {string} hostname Origin hostname as returned by `URL`.
+ * Whether a context exposes the seams that can carry configuration editing.
+ * A context with neither a service lookup nor a plugin fiber cannot offer an
+ * editor or an entry, so the status route stays its only registration.
+ *
+ * @param {PortalContext} ctx
  * @returns {boolean}
  */
-function addressesMatch(bound, hostname) {
-  const listenerAddresses = unambiguousAddresses(stripZone(bound))
-  const originAddresses = unambiguousAddresses(stripBrackets(stripZone(hostname)))
-
-  return listenerAddresses.some((listenerAddress) =>
-    originAddresses.some((originAddress) => sameAddress(listenerAddress, originAddress)),
-  )
-}
-
-/**
- * Expand the one hostname that may stand for either loopback address.
- *
- * @param {string} address
- * @returns {string[]}
- */
-function unambiguousAddresses(address) {
-  return address.toLowerCase() === 'localhost' ? ['127.0.0.1', '::1'] : [address]
-}
-
-/**
- * Compare two literal addresses in one family. `BlockList` normalises IPv6
- * spelling and treats an IPv4-mapped IPv6 address as its IPv4 counterpart.
- *
- * @param {string} left
- * @param {string} right
- * @returns {boolean}
- */
-function sameAddress(left, right) {
-  const leftFamily = isIP(left)
-  const rightFamily = isIP(right)
-  if (leftFamily === 0 || rightFamily === 0) return left.toLowerCase() === right.toLowerCase()
-
+function exposesConfigSurface(ctx) {
+  if (typeof ctx?.get === 'function') return true
   try {
-    const block = new BlockList()
-    block.addAddress(left, leftFamily === 4 ? 'ipv4' : 'ipv6')
-    return block.check(right, rightFamily === 4 ? 'ipv4' : 'ipv6')
+    return ctx?.fiber !== undefined && ctx?.fiber !== null
   } catch {
     return false
   }
 }
 
 /**
- * @param {string} address
- * @returns {string}
+ * Register the status route and, when the context can carry it, the
+ * configuration route in one effect. Their disposers are started together and
+ * awaited together, and repeated disposal reuses the same promise.
+ *
+ * @param {PortalContext} ctx
+ * @param {{
+ *   status: () => import('./listener.js').ListenerStatus[],
+ *   editor: ReturnType<typeof createConfigurationEditor>,
+ *   configRoute: boolean,
+ * }} options
+ * @returns {(() => Promise<void>) | null} Combined asynchronous disposer.
  */
-function stripZone(address) {
-  const index = address.indexOf('%')
-  return index === -1 ? address : address.slice(0, index)
+function registerRoutes(ctx, { status, editor, configRoute }) {
+  if (typeof ctx.connection?.fetch?.register !== 'function') return null
+
+  /** @type {(() => void | Promise<void>)[]} */
+  const disposers = []
+  const statusDisposer = registerStatusRoute(ctx, status)
+  if (statusDisposer !== null && statusDisposer !== undefined) disposers.push(statusDisposer)
+  if (configRoute) {
+    const configDisposer = registerConfigRoute(ctx, editor)
+    if (configDisposer !== null && configDisposer !== undefined) disposers.push(configDisposer)
+  }
+  if (disposers.length === 0) return null
+
+  let disposal = null
+  return () => {
+    if (disposal !== null) return disposal
+
+    const pending = []
+    for (const dispose of disposers) {
+      try {
+        pending.push(Promise.resolve(dispose()))
+      } catch {
+        // One route's synchronous failure must not skip the other route.
+      }
+    }
+    disposal = Promise.allSettled(pending).then(() => undefined)
+    return disposal
+  }
 }
 
 /**
- * @param {string} hostname
+ * Answer one request on the configuration route. GET reads the current
+ * listeners and editability; POST validates the body, saves through the editor
+ * adapter and returns the saved listeners. Every response is uncached, and an
+ * error is a safe code and message without a token, cookie, PEM content or
+ * stack trace.
+ *
+ * @param {Request} request
+ * @param {ReturnType<typeof createConfigurationEditor>} editor
+ * @returns {Promise<Response>}
+ */
+async function handleConfigRequest(request, editor) {
+  try {
+    if (request.method === 'GET') return jsonResponse(200, editor.read())
+    if (request.method !== 'POST') {
+      throw new RouteError(405, 'method-not-allowed', 'Only GET and POST are supported.', {
+        headers: { allow: 'GET, POST' },
+      })
+    }
+
+    const body = await readConfigBody(request)
+    if (!isPlainObject(body)) {
+      throw new RouteError(400, 'invalid-request', 'The request body must be a JSON object.')
+    }
+    if (!Array.isArray(body.listeners)) {
+      throw new RouteError(
+        400,
+        'invalid-config',
+        'listeners must be an array of listener objects',
+        {
+          fields: { listeners: 'listeners must be an array of listener objects' },
+        },
+      )
+    }
+    if (!Array.isArray(body.base)) {
+      throw new RouteError(400, 'invalid-request', 'base must be an array of listeners.', {
+        fields: { base: 'base must be an array of listeners.' },
+      })
+    }
+
+    const saved = await editor.save({ listeners: body.listeners, base: body.base })
+    return jsonResponse(200, { saved: true, listeners: saved.listeners })
+  } catch (error) {
+    if (error instanceof RouteError) {
+      return errorResponse(error.status, error.code, error.message, error.fields, error.headers)
+    }
+    if (error instanceof EditorError) {
+      return errorResponse(statusForEditorCode(error.code), error.code, error.message, error.fields)
+    }
+    return errorResponse(500, 'internal', 'The request could not be completed.')
+  }
+}
+
+/**
+ * Read and parse a bounded JSON request body. A wrong content type is refused
+ * before the body is read, and an oversized body is refused before it can be
+ * parsed into memory.
+ *
+ * @param {Request} request
+ * @returns {Promise<unknown>}
+ */
+async function readConfigBody(request) {
+  const contentType = request.headers.get('content-type')
+  if (mediaType(contentType) !== 'application/json') {
+    throw new RouteError(
+      415,
+      'unsupported-media-type',
+      'Requests must use the application/json content type.',
+    )
+  }
+
+  const declaredLength = request.headers.get('content-length')
+  if (declaredLength !== null) {
+    const length = Number(declaredLength)
+    if (Number.isFinite(length) && length > MAX_CONFIG_BODY_BYTES) {
+      throw new RouteError(413, 'payload-too-large', 'The request body is too large.')
+    }
+  }
+
+  /** @type {string} */
+  let text
+  try {
+    text = await request.text()
+  } catch {
+    throw new RouteError(400, 'invalid-request', 'The request body could not be read.')
+  }
+  if (Buffer.byteLength(text) > MAX_CONFIG_BODY_BYTES) {
+    throw new RouteError(413, 'payload-too-large', 'The request body is too large.')
+  }
+
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new RouteError(400, 'invalid-json', 'The request body must be valid JSON.')
+  }
+}
+
+/**
+ * @param {string | null} value
  * @returns {string}
  */
-function stripBrackets(hostname) {
-  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+function mediaType(value) {
+  return value === null ? '' : value.split(';', 1)[0].trim().toLowerCase()
+}
+
+/**
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * @param {string} code
+ * @returns {number}
+ */
+function statusForEditorCode(code) {
+  switch (code) {
+    case 'invalid-config':
+      return 400
+    case 'conflict':
+    case 'overridden':
+      return 409
+    case 'unavailable':
+      return 503
+    case 'activation-failed':
+      return 422
+    default:
+      return 500
+  }
+}
+
+/**
+ * @param {number} status
+ * @param {unknown} body
+ * @param {Record<string, string>} [headers]
+ * @returns {Response}
+ */
+function jsonResponse(status, body, headers = {}) {
+  return Response.json(body, {
+    status,
+    headers: { 'cache-control': 'no-store', ...headers },
+  })
+}
+
+/**
+ * @param {number} status
+ * @param {string} code
+ * @param {string} message
+ * @param {Record<string, string>} [fields]
+ * @param {Record<string, string>} [headers]
+ * @returns {Response}
+ */
+function errorResponse(status, code, message, fields, headers) {
+  /** @type {{ code: string, message: string, fields?: Record<string, string> }} */
+  const error = { code, message }
+  if (fields !== undefined) error.fields = fields
+  return jsonResponse(status, { error }, headers)
+}
+
+/**
+ * A request-level refusal on the configuration route.
+ */
+class RouteError extends Error {
+  /**
+   * @param {number} status
+   * @param {string} code
+   * @param {string} message
+   * @param {{ fields?: Record<string, string>, headers?: Record<string, string> }} [options]
+   */
+  constructor(status, code, message, options = {}) {
+    super(message)
+    this.name = 'RouteError'
+    this.status = status
+    this.code = code
+    if (options.fields !== undefined) this.fields = options.fields
+    if (options.headers !== undefined) this.headers = options.headers
+  }
 }
 
 /**
@@ -431,82 +639,6 @@ function createListenerServer(listener, material, handler, upgradeHandler) {
 
   server.on('upgrade', upgradeHandler)
   return server
-}
-
-/**
- * Read the PEM material once, at activation, and prove the key belongs to the
- * certificate. The buffers are handed to every server attempt, which never
- * re-reads the files. A missing or unreadable file names that file; empty
- * content and a mismatched pair name both, because either could be the culprit.
- *
- * @param {{ certFile: string, keyFile: string }} tls
- * @returns {{ cert: Buffer, key: Buffer }}
- */
-function readTlsPair(tls) {
-  const cert = readTlsFile(tls.certFile, 'TLS certificate')
-  const key = readTlsFile(tls.keyFile, 'TLS key')
-
-  if (cert.length === 0 || key.length === 0) {
-    const empty = cert.length === 0 ? tls.certFile : tls.keyFile
-    throw new Error(
-      `dsh-portal: TLS certificate file ${tls.certFile} and TLS key file ${tls.keyFile} must both contain PEM material; ${empty} is empty`,
-    )
-  }
-
-  const certificate = parseTlsCertificate(cert, tls.certFile)
-  const privateKey = parseTlsKey(key, tls.keyFile)
-  if (!certificate.checkPrivateKey(privateKey)) {
-    throw new Error(
-      `dsh-portal: TLS key file ${tls.keyFile} does not match TLS certificate file ${tls.certFile}`,
-    )
-  }
-
-  return { cert, key }
-}
-
-/**
- * @param {Buffer} cert
- * @param {string} certFile
- * @returns {X509Certificate}
- */
-function parseTlsCertificate(cert, certFile) {
-  try {
-    return new X509Certificate(cert)
-  } catch (cause) {
-    throw new Error(
-      `dsh-portal: cannot parse TLS certificate file ${certFile}: ${describeError(cause)}`,
-      { cause },
-    )
-  }
-}
-
-/**
- * @param {Buffer} key
- * @param {string} keyFile
- * @returns {import('node:crypto').KeyObject}
- */
-function parseTlsKey(key, keyFile) {
-  try {
-    return createPrivateKey(key)
-  } catch (cause) {
-    throw new Error(`dsh-portal: cannot parse TLS key file ${keyFile}: ${describeError(cause)}`, {
-      cause,
-    })
-  }
-}
-
-/**
- * @param {string} file
- * @param {string} label
- * @returns {Buffer}
- */
-function readTlsFile(file, label) {
-  try {
-    return readFileSync(file)
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause)
-    throw new Error(`dsh-portal: cannot read ${label} file ${file}: ${reason}`, { cause })
-  }
 }
 
 /**

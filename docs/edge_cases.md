@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved. Phase 6 is implemented on `phase-6-listener-editing` and awaits the owner's visual check and merge: it adds listener editing, the configuration route and the composer presence indicator. The Phase 6 entries below record the handled tests and the disposable-Host evidence from Part 4.
 
 ## Listener
 
@@ -194,7 +194,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The page now registers in `settings.section`, so the settings shell owns visibility. The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `shares one interval and one in-flight read between the settings page and the indicator` and `skips a tick only while every subscriber root is unrendered, and resumes when one is rendered` in the same file. The page registers in `settings.section`, so the settings shell owns visibility. The shared store now checks `document.visibilityState` and whether any subscriber root has client rects; the five-second cadence and manual Refresh are unchanged.
 
 ### E-028. A status read hangs
 
@@ -202,7 +202,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: a hung read is abandoned, a late result is discarded, and another read is never overlapped.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3). Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; unmount aborts the read.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `shares one interval and one in-flight read between the settings page and the indicator` in the same file, which clears the interval and aborts a hung read on the last unmount. Each read has its own `AbortController` with a ten-second timeout and an in-flight guard; the shared store is the only reader.
 
 ### E-029. A refresh fails after a good reading
 
@@ -210,7 +210,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the last good snapshot stays visible with a stale note and its time, not the "not active" copy, and nothing is announced as an error.
 
-**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy.
+**Status**: handled by `keeps the last good snapshot and marks it stale after a failed refresh` and `shows the no-listener and error copy only when there has never been a snapshot` in `test/client.test.mjs` (Phase 3, Part 3). The no-snapshot `404` copy means no listener is configured or the Host lacks the Fetch seam; a non-404 failure with no snapshot has its own error copy. Since Phase 6, Part 2 the same retention lives in the shared store and the indicator shows the stale copy after a failed refresh.
 
 ### E-030. The slot injects no `t` function
 
@@ -218,7 +218,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the panel does not throw and blank the slot entry.
 
-**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3). The registration still declares the `locale` namespace; the fallback only prevents a crash.
+**Status**: handled by `falls back to the inline English dictionary when the slot injects no t` in `test/client.test.mjs` (Phase 3, Part 3), and since Phase 6, Part 2 by `renders the indicator through the injected translator` in the same file. The registration still declares the `locale` namespace; the fallback only prevents a crash.
 
 ### E-031. The active locale formats a time without a colon or with a day period
 
@@ -260,7 +260,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the directory is removed on success and on failure; with `--keep` it is retained, but no secret is printed or committed.
 
-**Status**: not handled. The credential file is never read, printed or recorded, and the helper tells the operator the directory was kept, but it does not remove or warn about `home/.credentials.yaml`. A kept directory is a local secret and must be deleted after debugging. Recorded from the Part 3 review; the default path removes every disposable directory.
+**Status**: not handled. The credential file is never read, printed or recorded, and the helper tells the operator the directory was kept, but it does not remove or warn about `home/.credentials.yaml`. A kept directory is a local secret and must be deleted after debugging. Recorded from the Part 3 review; the default path removes every disposable directory. The helper's configuration-route checks keep the owner cookie in memory only and refuse to emit text carrying a token or cookie; covered by `collects each owner cookie pair and value as a secret`, `refuses to emit text carrying a token, a cookie header or a cookie value` and `refuses a configuration response that unexpectedly carries a secret` in `test/host-smoke.test.mjs` (Phase 6, Part 4).
 
 ### E-036. A `--dsh` path containing spaces on Windows needs a shell shim
 
@@ -344,6 +344,146 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Status**: recorded rather than repaired; the behaviour matches the DSH resolver and the helper test `matches the DSH resolver by admitting pre-releases inside the range bounds` in `test/host-smoke.test.mjs`. Supporting the 0.4 line is not claimed.
 
+## Listener configuration editing
+
+### E-048. The Host has no configuration editor or no plugin entry
+
+**Situation**: the profile lacks the `config-editor` row from `dsh-base`, the plugin is applied directly in a test or embedding, or `ctx.fiber.entry` is absent.
+
+**Expected behaviour**: the plugin stays active with its listeners as configured, the settings page stays read-only and names the reason, and no save is written. A missing editor must not fail activation or fall back to editing the patch by hand.
+
+**Status**: handled by `reports distinct read-only reasons when the editor or the plugin entry is missing` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), and by `enters edit mode with a loading state and renders the labelled listener form` and `shows distinct read-only reasons and configuration read failures beside the read-only view` in `test/client.test.mjs` (Phase 6, Part 3). GET returns `canEdit: false` with `missing-editor` or `missing-entry`, POST refuses with `unavailable`, and activation stays active; the page names the reason and keeps the read-only view usable. The smoke helper's configuration read rejects an absent route and a read-only result with its reason, covered by `refuses an absent configuration route and a read-only surface with its reason` in `test/host-smoke.test.mjs` (Phase 6, Part 4).
+
+### E-049. The bundle's default configuration has no listeners
+
+**Situation**: the installed row still has `listeners: []` under D-004.
+
+**Expected behaviour**: no listener, proxy, session or TLS file read starts. When the Host has the Fetch seam, the status and edit routes exist so the owner can add the first listener from Settings; without the seam the plugin stays no-effect as today. The empty status is reported as not configured, not as a route failure.
+
+**Status**: handled by `registers the configuration route beside the status route and answers GET`, `an empty configuration registers both routes without probing and checks the Host on save`, `saves the first listener from an empty configuration after the structural check` and `does not register the configuration route or an effect without the Fetch seam` in `test/config-route.test.mjs`, and by `an empty configuration registers the status and configuration routes when the Fetch seam exists` in `test/status.test.mjs` (Phase 6, Part 1). The empty state starts no listener, proxy, cookie session or TLS read; `test/index.test.mjs` keeps its no-seam empty case. The indicator maps an empty list to `Portal not configured` (`maps each shared status view to the indicator label, detail and colour tone`), and the editor shows its empty state (`removing the last listener confirms inline, saves an empty list and shows the empty editor state`). Part 4 also proved on the three disposable Hosts that an empty configuration answered GET with `listeners: []` and `canEdit: true`, accepted the first listener, and could be cleared again to an empty list with the routes still answering.
+
+### E-050. A higher layer overrides the row
+
+**Situation**: a home patch on `0.3.0-rc.2` or a command-line overlay supplies the configuration, or the profile patch is not the layer `configEditor` writes.
+
+**Expected behaviour**: the save is handled only by `configEditor`. On `0.3.0-rc.2` a home override may be updated in the home patch; on `0.2.2-rc.5` and `0.2.3-alpha.4` the override is rejected and the file is left unchanged. The form shows a distinct override message and never bypasses the higher layer or writes the patch itself.
+
+**Status**: handled by `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), which maps the editor's higher-layer refusal to the distinct `overridden` error without bypassing the higher layer, and by `gives distinct copy and next steps for override, conflict and activation failures` and `offers Reload after a conflict and loads the newer configuration without overwriting it` in `test/client.test.mjs` (Phase 6, Part 3). The form shows the override copy and a Reload next step. Part 4 proved the branch live on disposable Hosts: on `0.3.0-rc.2` a home-patch override was updated in `$DSH_HOME/cordis.patch.yml` while the profile patch stayed unchanged; on `0.2.2-rc.5` and `0.2.3-alpha.4` the same save returned 409 with the overridden result and left the profile patch unchanged.
+
+### E-051. Two tabs or profiles edit the same row
+
+**Situation**: one form loaded the listener array, another owner changes it, and the first form saves.
+
+**Expected behaviour**: the form sends its loaded baseline; the Host rejects the stale save with a conflict instead of silently overwriting the newer configuration. The form offers a reload and keeps the draft visible. File writes remain serialised by `configEditor`.
+
+**Status**: handled by `refuses a stale baseline and a concurrent change` in `test/config-route.test.mjs` (Phase 6, Part 1), which rejects a stale baseline before the editor call and rechecks the baseline inside the change function, and by `gives distinct copy and next steps for override, conflict and activation failures`, `offers Reload after a conflict and loads the newer configuration without overwriting it`, `maps Host field errors back to inputs or the listener card and keeps the draft` and `reports a restart conflict and reloads the newer configuration without saving again` in `test/client.test.mjs` (Phase 6, Part 3). The form sends its baseline, keeps the draft after rejection and offers Reload without overwriting the newer configuration.
+
+### E-052. A save restarts the plugin while clients are connected
+
+**Situation**: an ordinary field is saved, the plugin restarts, portal clients briefly lose their connections and the status route is absent during the gap.
+
+**Expected behaviour**: the form warns that saving restarts the Portal, shows a restarting state, re-reads the configuration and status, and only reports success once the saved listeners are present. A lost POST response is resolved by re-reading the configuration, not by assuming failure. The settings page on the Host origin survives the restart; portal clients may reconnect.
+
+**Status**: handled by `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 6, Part 2), and by `enters the shared restarting state after a save and recovers when the listeners report again`, `reports a bounded restart timeout and points to the Host log`, `keeps the restarting state when a second save starts while a read is in flight`, `treats a lost save response as saved when a re-read finds the saved listeners`, `reports an unconfirmed outcome and keeps the draft when a lost response cannot be verified` and `reports a restart conflict and reloads the newer configuration without saving again` in the same file (Phase 6, Part 3). The form warns of the restart, enters the shared restarting state and re-reads configuration and status with a bounded timeout; the overlapping-save review note is fixed and covered. Part 4 proved the live sequence on the three disposable Hosts: a changed save persisted, the plugin restarted and the status route reported `listening` again, and an in-flight POST through a listener lost its response while the Host-origin configuration re-read returned the new listeners. E-065 records the recovery-tick race, which was not observed there.
+
+### E-053. A save removes the last listener or rebinds an endpoint
+
+**Situation**: the owner removes a listener, clears the list, changes an existing address or port, or changes TLS settings.
+
+**Expected behaviour**: a destructive confirmation names the affected endpoints and the restart impact; cancelling changes nothing. Saving the empty list leaves the plugin active with its routes but no listener, so the indicator reports not configured and the owner can add a listener again. Clients on removed or old endpoints disconnect.
+
+**Status**: handled by `confirms a rebind inline and sends the save only after confirmation`, `confirms a listener removal and saves the remaining listeners`, `confirms a TLS change and omits tls when the toggle is off`, `removing the last listener confirms inline, saves an empty list and shows the empty editor state` and `tracks dirty state, shows unsaved changes and discards the draft on Cancel` in `test/client.test.mjs` (Phase 6, Part 3), together with the empty-configuration route tests in `test/config-route.test.mjs` (Part 1). Cancelling sends no request, and saving an empty list leaves the plugin active with its routes so the indicator reports not configured. Part 4 proved the live restart on the three disposable Hosts: an in-flight POST through the listener was reset as the plugin restarted, and the listener and its routes returned after the restart; the Host-origin save returned normally. The rendered confirmation remains part of the owner's visual check.
+
+### E-054. TLS material is invalid or changes after validation
+
+**Situation**: the certificate or key is missing, unreadable, malformed or mismatched, or the files change between the save validation and the activation.
+
+**Expected behaviour**: the save is rejected with a field-aware message naming the certificate and key, with no fallback to plain HTTP. `configEditor` restores the prior file when activation fails, and the form keeps the draft and shows the rejection.
+
+**Status**: handled by `rejects invalid candidates with field errors and never calls the editor` and `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` (Phase 6, Part 1), and by `requires both TLS paths and moves focus to the first invalid field`, `maps Host field errors back to inputs or the listener card and keeps the draft` and `gives distinct copy and next steps for override, conflict and activation failures` in `test/client.test.mjs` (Phase 6, Part 3). Invalid, missing and mismatched TLS pairs are rejected with field-keyed errors before the editor is called, `src/validate.js` is the shared validation used by activation and saves, and the form keeps the draft and shows the rejection. Part 4 proved rollback live on the three disposable Hosts by changing the TLS key between the route's pre-validation and the plugin activation: the save answered 422 with `activation-failed`, the previous configuration remained in place and the listener returned to `listening`.
+
+### E-055. A save response is lost or the owner double-submits
+
+**Situation**: the POST fails after the write, the connection drops during the restart, or the owner activates Save twice.
+
+**Expected behaviour**: one request is in flight at a time. After an ambiguous outcome the client re-reads the configuration; if the saved listeners are present it treats the save as successful, otherwise it reports that the outcome could not be confirmed and keeps the draft. It never retries automatically while a request is pending.
+
+**Status**: handled by `treats a lost save response as saved when a re-read finds the saved listeners`, `reports an unconfirmed outcome and keeps the draft when a lost response cannot be verified`, `re-reads the configuration after a malformed server error instead of claiming failure`, `does not trust a save response with a wrong media type and confirms by re-reading` and `does not send a second save while one request is in flight` in `test/client.test.mjs` (Phase 6, Part 3). One request is in flight at a time, and an ambiguous outcome is resolved by re-reading before the form reports success or an unconfirmed result. Part 4 proved the lost-response path live through a portal listener on all three releases: the POST response was reset by the restart and the re-read confirmed the saved listeners.
+
+### E-056. A client edits the configuration through a portal listener
+
+**Situation**: the owner opens Settings through a listener instead of the Host origin and saves.
+
+**Expected behaviour**: the route is reachable because the `/api` bridge admits the owner session and the proxy presents the owner cookie. Such a client already holds owner-level access. The security guide states the boundary plainly; the plugin adds no second authentication layer and cannot distinguish a direct owner from a proxied owner without a new trust seam.
+
+**Status**: handled by the write-path section in `docs/SECURITY.md` (Phase 6, Part 1), which states that the route sits behind the same `/api` fence, that a client reaching a listener already holds owner-level access, and that the plugin cannot distinguish a direct owner from a proxied owner without a new trust seam. Part 4 proved on all three disposable Hosts that a listener client could GET the configuration with `canEdit: true` and POST a reversible change without a cookie; the restart reset the POST response, and the re-read confirmed the saved listeners before the restore.
+
+### E-057. The form has unsaved changes when the page is left or an external edit lands
+
+**Situation**: the owner navigates away, switches settings sections, closes the page, or another tab changes the row.
+
+**Expected behaviour**: dirty state is visible, Cancel discards the draft, unmounting does not save, and a stale baseline is caught on the next save. The owner is never surprised by an automatic write.
+
+**Status**: handled by `tracks dirty state, shows unsaved changes and discards the draft on Cancel`, `leaving edit mode or unmounting with an unsaved draft never saves and does not retain the draft`, `offers Reload after a conflict and loads the newer configuration without overwriting it` and `maps Host field errors back to inputs or the listener card and keeps the draft` in `test/client.test.mjs` (Phase 6, Part 3). Dirty state is visible, Cancel discards, leaving or unmounting never saves, and a stale baseline is caught on the next save.
+
+### E-058. The allowlist loses its last rule
+
+**Situation**: the owner removes the final `allow` rule in the form.
+
+**Expected behaviour**: the form shows `All addresses` and saves by omitting `allow`. It never sends `allow: []`, which the configuration validator rejects.
+
+**Status**: handled by `saves the edited listeners with the baseline, omits an empty allowlist and adds a TLS listener` in `test/client.test.mjs` (Phase 6, Part 3), which shows `All addresses` and saves by omitting `allow`; the form has no path that sends `allow: []`.
+
+### E-059. The listener form is long or the viewport is 390 px
+
+**Situation**: there are several listeners or many allow rules, with long IPv6 addresses and TLS paths, on a phone-sized screen.
+
+**Expected behaviour**: fields stack, the action row wraps, long values wrap without horizontal scrolling, labels and errors stay associated, and focus remains visible. The layout is checked in the owner's browser.
+
+**Status**: partly handled by `styles the listener editor with host theme tokens and never calls native confirm` in `test/client.test.mjs` (Phase 6, Part 3), which checks the narrow-width field stacking, wrapping and action-row rules. Part 4's source review checked host theme tokens, narrow-width stacking, wrapping and accessible wiring. The rendered 390 px layout in light and dark themes needs a browser and remains unverified for the owner's visual check.
+
+## Chat presence indicator
+
+### E-060. The composer dock slot is missing or moves in a future DSH
+
+**Situation**: a Host does not declare `conversation.composer.dock`, or a later release removes or renames it.
+
+**Expected behaviour**: the indicator does not render and nothing throws. The Settings page still works, and the code does not fall back to DOM access or another plugin's slot.
+
+**Status**: handled by `registers the indicator in the composer dock with no props and disposes it with its slot` and `leaves the indicator absent when the composer dock slot never fires` in `test/client.test.mjs` (Phase 6, Part 2). The indicator registers through `ctx.slots.inject('conversation.composer.dock', ...)` with id `portal` and order 2, and a later removal remains a compatibility risk covered by the optional injection. Part 4 found the client module in the served boot graph on all three releases and the served conversation module declaring the slot.
+
+### E-061. The Settings page and the indicator are both mounted
+
+**Situation**: the owner has Settings open while a chat session shows the composer dock, or more than one session view is mounted.
+
+**Expected behaviour**: one shared status store owns one interval and one in-flight read. The second consumer does not start another request. Polling pauses while the document is hidden or no subscriber is rendered, resumes when one is, and clears the timer and aborts a read when the last subscriber unmounts.
+
+**Status**: handled by `shares one interval and one in-flight read between the settings page and the indicator`, `skips a tick only while every subscriber root is unrendered, and resumes when one is rendered` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 6, Part 2). The second consumer shares the snapshot, interval and in-flight read; unmounting the last consumer clears the timer and aborts a hung read.
+
+### E-062. The indicator has no documented way to open Settings
+
+**Situation**: the owner expects the indicator to open the Portal listeners page.
+
+**Expected behaviour**: the indicator is non-interactive and its detail text points to Settings, Portal listeners. It does not read the Settings DOM, replace the shipped settings launcher or publish a navigation API. No documented client API exposes that action today.
+
+**Status**: handled by `renders the indicator as non-interactive status text without touching the Settings DOM` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 6, Part 2). The indicator renders status text with no button, link or click handler, its detail names Settings, Portal listeners, and the tests reject Settings DOM lookup, the launcher and navigation APIs. Part 4 confirmed the served client module contains the non-interactive registration on all three releases; the rendered appearance remains unverified without browser control.
+
+### E-063. Listeners are in a mixture of states
+
+**Situation**: one listener is listening and another is retrying or failed, every listener is retrying or failed, or the list is empty.
+
+**Expected behaviour**: the indicator distinguishes active (at least one listening, none failing), partly active (at least one listening plus a retrying or failed listener), unavailable (none listening), not configured (empty list) and loading or starting. It includes listener counts in the detail and never calls the portal active merely because a listener exists.
+
+**Status**: handled by `maps each shared status view to the indicator label, detail and colour tone` and `maps every indicator tone to a host theme token and hides detail on narrow screens` in `test/client.test.mjs` (Phase 6, Part 2). Loading, active, partly active with one listening plus one retrying, all retrying or failed, zero listeners, status unavailable and restarting each map to their own label, detail and tone; the counts never claim an active portal without a listening listener.
+
+### E-064. The status route is unavailable while the plugin is absent or restarting
+
+**Situation**: the plugin has not loaded, the Host has no Fetch seam, or a save has restarted the plugin and the route is momentarily absent.
+
+**Expected behaviour**: with no prior snapshot, the indicator shows status unavailable rather than not configured or active. After a save it shows restarting until the route returns. A transient failure after a good reading keeps the last snapshot with a stale note, as the settings page already does.
+
+**Status**: handled for the client states by `maps each shared status view to the indicator label, detail and colour tone`, `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 6, Part 2). A status read that was in flight when a local save started is aborted, and only a later successful read clears restarting. The save UI that triggers the restart is Part 3. Part 4's live restart sequence left the status route reporting `listening` again on all three releases.
+
 ## Operations
 
 ### E-013. TLS material is missing or mismatched
@@ -395,3 +535,13 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the proof runs the real tests and cannot pass vacuously.
 
 **Status**: handled in `test/release.test.mjs` by deleting `NODE_TEST_CONTEXT` from the proof's child environment and preventing recursion with `DSH_PORTAL_RELEASE_PROOF_CHILD`; test name `a disposable release commit with a bumped version passes the post-bump checks`.
+
+## Restart recovery
+
+### E-065. A recovery tick lands before the old instance is disposed
+
+**Situation**: after a confirmed save restarts the plugin, the form re-reads the configuration and status; a tick may reach the old plugin instance, whose running listener array still shows the configuration that was replaced on disk.
+
+**Expected behaviour**: the form should keep waiting for the new instance instead of presenting a false restart conflict. If the real Host sequence makes this race visible, the recovery check needs a way to distinguish the old reading from a genuine external edit.
+
+**Status**: recorded rather than handled, and verified in Phase 6, Part 4. The recovery compares the configuration GET with the saved listeners and treats any mismatch as a conflict, with `reports a restart conflict and reloads the newer configuration without saving again` in `test/client.test.mjs` covering the branch. On disposable Hosts for `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`, a Host-origin save returned after the new instance was active and the listener-route save that lost its response was followed by an immediate re-read that returned the new listeners; no tick saw the old instance. A future Host that answers from the old instance would still show the restart conflict, so the fallback remains.

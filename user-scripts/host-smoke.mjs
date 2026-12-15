@@ -7,7 +7,9 @@
  *   smoke   initialise a disposable profile, install this plugin into it, hold
  *           the listener port, boot a Host, prove the retry, release the port,
  *           prove the listening state, read the token-free status route and
- *           request the GUI through the listener.
+ *           request the GUI through the listener, then read the configuration
+ *           route, prove field-error rejection and make and reverse a safe
+ *           listener edit on the disposable profile.
  *   e2e     boot a disposable Host and run `test/e2e.test.mjs` against it with a
  *           job-local launch token in the environment.
  *   latest  print the newest published 0.2.x `@deepseek-ai/dsh` from the npm
@@ -20,11 +22,11 @@
  *           supported range and outside it, or `none` when every published
  *           release is inside the range.
  *
- * The launch token and the boot URL never reach stdout, a file, a summary or a
- * commit: the Host output is filtered before it is printed, the token is kept
- * in memory only, and the disposable directory is removed on success and on
- * failure. Only Node built-ins are used so the same command works on macOS,
- * Windows and Linux.
+ * The launch token, the owner cookie and the boot URL never reach stdout, a
+ * file, a summary or a commit: the Host output is filtered before it is
+ * printed, the token and cookie are kept in memory only, and the disposable
+ * directory is removed on success and on failure. Only Node built-ins are used
+ * so the same command works on macOS, Windows and Linux.
  *
  * Usage:
  *   node user-scripts/host-smoke.mjs [--mode smoke|e2e|latest|supported|floor|probe]
@@ -55,6 +57,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 /** The repository root, used as the default checkout and test working directory. */
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -64,6 +67,9 @@ const PROFILE = 'dsh-portal-smoke'
 
 /** The token-free status route the Host half registers on its `/api` bridge. */
 const STATUS_PATH = '/api/dsh-portal/status'
+
+/** The owner-authenticated listener configuration route on the same bridge. */
+const CONFIG_PATH = '/api/dsh-portal/config'
 
 /** The plugin row id, which stays unscoped (D-014). */
 const ROW_ID = 'dsh-portal'
@@ -89,6 +95,12 @@ const STATUS_TIMEOUT_MS = 30_000
 /** How long a released port may take to reach `listening` through the back-off. */
 const LISTEN_TIMEOUT_MS = 90_000
 
+/** How long a saved configuration change may take to be confirmed after restart. */
+const CONFIG_TIMEOUT_MS = 60_000
+
+/** How long the configuration and status polls wait between requests. */
+const POLL_MS = 250
+
 /** How long the end-to-end test may run once the Host is up. */
 const E2E_TIMEOUT_MS = 180_000
 
@@ -112,6 +124,16 @@ const OUTPUT_LIMIT = 200_000
  * @property {number} timeout
  * @property {boolean} keep
  * @property {boolean} help
+ */
+
+/**
+ * Bounds for the configuration confirmation polls. The smoke run keeps the
+ * defaults; tests pass short values so a failure path stays fast.
+ *
+ * @typedef {object} PollOptions
+ * @property {number} [timeoutMs] How long a save or restore may take to be confirmed.
+ * @property {number} [statusTimeoutMs] How long the status route may take to report `listening`.
+ * @property {number} [pollMs] How long to wait between polls.
  */
 
 /**
@@ -581,6 +603,44 @@ export function safeLines(text, secrets = []) {
 function isSecretLine(line, secrets) {
   if (/[?&](?:token|login)=/i.test(line)) return true
   return secrets.some((secret) => secret.length > 0 && line.includes(secret))
+}
+
+/**
+ * Refuse to emit or report text that carries a credential. Redaction is not
+ * used here: a token or cookie in a message the caller built means an
+ * assumption is wrong, so the helper throws before any output is produced.
+ *
+ * @param {string} text
+ * @param {string[]} [secrets]
+ * @returns {string}
+ */
+export function assertSafeText(text, secrets = []) {
+  const value = String(text)
+  if (carriesCredential(value, secrets)) {
+    throw fail('refusing to emit text that carries a token or cookie')
+  }
+  return value
+}
+
+/**
+ * Whether `text` carries a token query, a cookie header or a known secret.
+ *
+ * @param {string} text
+ * @param {string[]} secrets
+ * @returns {boolean}
+ */
+function carriesCredential(text, secrets) {
+  if (/[?&](?:token|login)=/i.test(text)) return true
+  if (/^\s*(?:set-)?cookie\s*:/im.test(text)) return true
+  return secrets.some((secret) => secret.length > 0 && text.includes(secret))
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is Record<string, any>}
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 /**
@@ -1061,6 +1121,24 @@ function request(url, { method = 'GET', headers = {}, body, timeoutMs = 10_000 }
 }
 
 /**
+ * Return the credential strings to keep out of output for a set of `Set-Cookie`
+ * header values: each `name=value` pair and each non-empty value.
+ *
+ * @param {string[]} cookies
+ * @returns {string[]}
+ */
+export function cookieSecrets(cookies) {
+  const pairs = cookies.map((cookie) => cookie.split(';')[0])
+  const values = pairs
+    .map((pair) => {
+      const index = pair.indexOf('=')
+      return index === -1 ? pair : pair.slice(index + 1)
+    })
+    .filter((value) => value.length > 0)
+  return [...new Set([...pairs, ...values])]
+}
+
+/**
  * Exchange the launch token for the owner cookie, exactly as a browser would,
  * and return the `name=value` pairs. The token is used once and never printed.
  *
@@ -1076,7 +1154,9 @@ async function exchangeCookie(state) {
   if (!Array.isArray(cookies) || cookies.length === 0) {
     throw fail(`the launch token exchange answered ${response.status} without an owner cookie`)
   }
-  return cookies.map((cookie) => cookie.split(';')[0]).join('; ')
+  const pairs = cookies.map((cookie) => cookie.split(';')[0])
+  state.secrets = [...new Set([...state.secrets, ...cookieSecrets(cookies)])]
+  return pairs.join('; ')
 }
 
 /**
@@ -1084,10 +1164,16 @@ async function exchangeCookie(state) {
  *
  * @param {string} url
  * @param {Record<string, string>} [headers]
+ * @param {{ method?: string, body?: string, timeoutMs?: number }} [options]
  * @returns {Promise<{ status: number, json: any }>}
  */
-async function requestJson(url, headers = {}) {
-  const response = await request(url, { headers: { accept: 'application/json', ...headers } })
+async function requestJson(url, headers = {}, options = {}) {
+  const response = await request(url, {
+    method: options.method,
+    body: options.body,
+    timeoutMs: options.timeoutMs,
+    headers: { accept: 'application/json', ...headers },
+  })
   /** @type {any} */
   let json = null
   try {
@@ -1099,6 +1185,139 @@ async function requestJson(url, headers = {}) {
 }
 
 /**
+ * Validate one configuration read response. The route is optional in older
+ * Hosts, so an absent route and a read-only surface each fail with their own
+ * clear message, and a response that unexpectedly carries a credential is
+ * refused before its fields are inspected.
+ *
+ * @param {{ status: number, json: any } | null | undefined} response
+ * @param {string[]} [secrets]
+ * @returns {{ listeners: any[] }}
+ */
+export function parseConfigRead(response, secrets = []) {
+  assertSafeText(JSON.stringify(response?.json ?? null), secrets)
+
+  if (response?.status === 404) {
+    throw fail('the configuration route is absent (HTTP 404); this Host has no listener editing')
+  }
+  if (response?.status !== 200) {
+    throw fail(`the configuration route answered HTTP ${response?.status ?? 'no status'}`)
+  }
+
+  if (!isPlainObject(response.json)) {
+    throw fail('the configuration route did not return a JSON object')
+  }
+  if (!Array.isArray(response.json.listeners)) {
+    throw fail('the configuration response has no listeners array')
+  }
+  if (response.json.canEdit !== true) {
+    const reason =
+      typeof response.json.reason === 'string' && response.json.reason.length > 0
+        ? response.json.reason
+        : 'unknown'
+    throw fail(`the configuration route is read-only (reason: ${reason})`)
+  }
+
+  return { listeners: structuredClone(response.json.listeners) }
+}
+
+/**
+ * Build a deterministic listener edit that is safe on the disposable smoke
+ * profile and can be reversed exactly: the first loopback listener gains the
+ * loopback allow rule when it has no allowlist, or loses its allowlist when it
+ * has one. The returned arrays are copies, so the loaded baseline is never
+ * mutated.
+ *
+ * @param {any[]} listeners
+ * @returns {{ candidate: any[], restore: any[] }}
+ */
+export function reversibleListeners(listeners) {
+  if (!Array.isArray(listeners) || listeners.length === 0) {
+    throw fail('the smoke configuration has no listener to edit')
+  }
+
+  const candidate = structuredClone(listeners)
+  const restore = structuredClone(listeners)
+  const listener = candidate.find(
+    (entry) => isPlainObject(entry) && loopbackAllow(entry.address) !== null,
+  )
+  if (listener === undefined || listener === null) {
+    throw fail('the smoke configuration has no loopback listener for a safe reversible edit')
+  }
+
+  if (listener.allow !== undefined) {
+    delete listener.allow
+  } else {
+    listener.allow = [loopbackAllow(listener.address)]
+  }
+
+  return { candidate, restore }
+}
+
+/**
+ * @param {unknown} address
+ * @returns {string | null}
+ */
+function loopbackAllow(address) {
+  if (typeof address !== 'string') return null
+  const normalised = address.toLowerCase()
+  if (normalised === '127.0.0.1') return '127.0.0.1'
+  if (normalised === '::1') return '::1'
+  return null
+}
+
+/**
+ * Build a candidate with an invalid port (zero), so the route must reject it
+ * with a field error and never touch the running configuration.
+ *
+ * @param {any[]} listeners
+ * @returns {any[]}
+ */
+export function invalidListeners(listeners) {
+  if (!Array.isArray(listeners) || listeners.length === 0 || !isPlainObject(listeners[0])) {
+    throw fail('the smoke configuration has no listener to validate')
+  }
+  const candidate = structuredClone(listeners)
+  candidate[0].port = 0
+  return candidate
+}
+
+/**
+ * Validate the field-error rejection of an invalid listener candidate. The
+ * route must answer HTTP 400 with `invalid-config` and name the port field.
+ *
+ * @param {{ status: number, json: any } | null | undefined} response
+ * @param {string[]} [secrets]
+ * @returns {Record<string, string>}
+ */
+export function parseInvalidConfigRejection(response, secrets = []) {
+  assertSafeText(JSON.stringify(response?.json ?? null), secrets)
+
+  if (response?.status !== 400) {
+    throw fail(
+      `the invalid listener candidate answered HTTP ${response?.status ?? 'no status'} instead of 400`,
+    )
+  }
+
+  const error = isPlainObject(response.json) ? response.json.error : undefined
+  if (!isPlainObject(error)) {
+    throw fail('the invalid listener candidate response has no error object')
+  }
+  if (error.code !== 'invalid-config') {
+    throw fail(`the invalid listener candidate was rejected with code ${String(error.code)}`)
+  }
+  const fields = isPlainObject(error.fields) ? error.fields : null
+  if (
+    fields === null ||
+    typeof fields['listeners[0].port'] !== 'string' ||
+    fields['listeners[0].port'].length === 0
+  ) {
+    throw fail('the invalid listener candidate has no listeners[0].port field error')
+  }
+  return fields
+}
+
+/**
  * Poll the token-free status route until the single listener reports the
  * expected state.
  *
@@ -1106,9 +1325,10 @@ async function requestJson(url, headers = {}) {
  * @param {string} cookie
  * @param {string} expected
  * @param {number} timeoutMs
+ * @param {number} [pollMs]
  * @returns {Promise<any>}
  */
-async function waitForState(state, cookie, expected, timeoutMs) {
+async function waitForState(state, cookie, expected, timeoutMs, pollMs = POLL_MS) {
   if (state.origin === null) throw fail('the Host origin was not captured')
   const deadline = Date.now() + timeoutMs
   let lastStatus = 0
@@ -1126,7 +1346,7 @@ async function waitForState(state, cookie, expected, timeoutMs) {
     } catch {
       // The Host may still be starting; keep polling until the deadline.
     }
-    await delay(250)
+    await delay(pollMs)
   }
 
   throw fail(
@@ -1164,6 +1384,219 @@ async function checkProxy(port) {
 }
 
 /**
+ * Read the configuration route once and validate it.
+ *
+ * @param {HostState} state
+ * @param {string} cookie
+ * @returns {Promise<any[]>}
+ */
+export async function readConfiguration(state, cookie) {
+  if (state.origin === null) throw fail('the Host origin was not captured')
+  /** @type {{ status: number, json: any }} */
+  let response
+  try {
+    response = await requestJson(`${state.origin}${CONFIG_PATH}`, { cookie })
+  } catch {
+    throw fail('the configuration route could not be read')
+  }
+  return parseConfigRead(response, state.secrets).listeners
+}
+
+/**
+ * Poll the configuration route until it returns the saved listeners. A restart
+ * briefly makes the route absent or unreachable, so those responses are polled
+ * through until the bounded deadline.
+ *
+ * @param {HostState} state
+ * @param {string} cookie
+ * @param {any[]} expected
+ * @param {number} [timeoutMs]
+ * @param {number} [pollMs]
+ * @returns {Promise<any[]>}
+ */
+export async function waitForConfig(
+  state,
+  cookie,
+  expected,
+  timeoutMs = CONFIG_TIMEOUT_MS,
+  pollMs = POLL_MS,
+) {
+  if (state.origin === null) throw fail('the Host origin was not captured')
+  const deadline = Date.now() + timeoutMs
+  let lastStatus = 0
+  let lastDetail = 'no response'
+
+  while (Date.now() < deadline) {
+    /** @type {{ status: number, json: any } | null} */
+    let response = null
+    try {
+      response = await requestJson(`${state.origin}${CONFIG_PATH}`, { cookie })
+    } catch {
+      lastDetail = 'the route was unreachable'
+    }
+    if (response !== null) {
+      lastStatus = response.status
+      assertSafeText(JSON.stringify(response.json ?? null), state.secrets)
+      if (response.status === 200) {
+        try {
+          const { listeners } = parseConfigRead(response, state.secrets)
+          if (isDeepStrictEqual(listeners, expected)) return listeners
+          lastDetail = 'the listeners did not match the saved configuration'
+        } catch (error) {
+          lastDetail = error instanceof Error ? error.message : 'the response was unreadable'
+        }
+      } else {
+        lastDetail = `the route answered ${response.status}`
+      }
+    }
+    await delay(pollMs)
+  }
+
+  throw fail(
+    `the configuration route did not confirm the saved listeners within ${timeoutMs} ms (${lastDetail}; last status ${lastStatus})`,
+  )
+}
+
+/**
+ * Save one listener candidate with its baseline and confirm the saved
+ * listeners and the listening state. A lost or malformed POST response is
+ * resolved by re-reading the configuration, matching the client (E-055).
+ *
+ * @param {HostState} state
+ * @param {string} cookie
+ * @param {any[]} baseline
+ * @param {any[]} candidate
+ * @param {PollOptions} [options]
+ * @returns {Promise<any[]>}
+ */
+export async function saveListeners(
+  state,
+  cookie,
+  baseline,
+  candidate,
+  { timeoutMs = CONFIG_TIMEOUT_MS, statusTimeoutMs = STATUS_TIMEOUT_MS, pollMs = POLL_MS } = {},
+) {
+  if (state.origin === null) throw fail('the Host origin was not captured')
+
+  /** @type {{ status: number, json: any } | null} */
+  let response = null
+  try {
+    response = await requestJson(
+      `${state.origin}${CONFIG_PATH}`,
+      { cookie, 'content-type': 'application/json' },
+      {
+        method: 'POST',
+        body: JSON.stringify({ listeners: candidate, base: baseline }),
+        timeoutMs: 30_000,
+      },
+    )
+  } catch {
+    // The plugin may have restarted before the response arrived. The re-read
+    // below decides whether the save was persisted.
+    response = null
+  }
+
+  let acknowledged = false
+  if (response !== null) {
+    assertSafeText(JSON.stringify(response.json ?? null), state.secrets)
+    const error = isPlainObject(response.json) ? response.json.error : undefined
+    if (response.status !== 200 && isPlainObject(error) && typeof error.code === 'string') {
+      throw fail(`the listener save was rejected (HTTP ${response.status}, ${error.code})`)
+    }
+    acknowledged =
+      response.status === 200 &&
+      response.json?.saved === true &&
+      Array.isArray(response.json?.listeners)
+  }
+
+  /** @type {any[]} */
+  let saved
+  try {
+    saved = await waitForConfig(state, cookie, candidate, timeoutMs, pollMs)
+  } catch (error) {
+    if (acknowledged) throw error
+    const detail = error instanceof Error ? error.message : String(error)
+    throw fail(
+      `the listener save response was lost or unreadable and the saved listeners could not be confirmed: ${detail}`,
+    )
+  }
+
+  await waitForState(state, cookie, 'listening', statusTimeoutMs, pollMs)
+  return saved
+}
+
+/**
+ * Prove the route rejects an invalid candidate with a port field error without
+ * saving or restarting anything.
+ *
+ * @param {HostState} state
+ * @param {string} cookie
+ * @param {any[]} baseline
+ * @param {PollOptions} [options]
+ */
+export async function checkFieldRejection(
+  state,
+  cookie,
+  baseline,
+  { statusTimeoutMs = STATUS_TIMEOUT_MS, pollMs = POLL_MS } = {},
+) {
+  if (state.origin === null) throw fail('the Host origin was not captured')
+
+  /** @type {{ status: number, json: any } | null} */
+  let response = null
+  try {
+    response = await requestJson(
+      `${state.origin}${CONFIG_PATH}`,
+      { cookie, 'content-type': 'application/json' },
+      {
+        method: 'POST',
+        body: JSON.stringify({ listeners: invalidListeners(baseline), base: baseline }),
+        timeoutMs: 15_000,
+      },
+    )
+  } catch {
+    response = null
+  }
+  if (response === null) {
+    throw fail('the configuration route did not answer the invalid listener candidate')
+  }
+
+  parseInvalidConfigRejection(response, state.secrets)
+
+  const unchanged = await readConfiguration(state, cookie)
+  if (!isDeepStrictEqual(unchanged, baseline)) {
+    throw fail('the invalid listener candidate changed the configuration')
+  }
+  await waitForState(state, cookie, 'listening', statusTimeoutMs, pollMs)
+}
+
+/**
+ * Exercise the configuration route on the disposable Host: read and validate
+ * the payload, prove an invalid candidate is rejected without a save, make a
+ * safe reversible listener edit, confirm the restart, and restore the original
+ * listeners. Only statuses and fixed messages are reported.
+ *
+ * @param {HostState} state
+ * @param {string} cookie
+ * @param {PollOptions} [options]
+ */
+export async function checkConfiguration(state, cookie, options = {}) {
+  const baseline = await readConfiguration(state, cookie)
+  if (baseline.length === 0) {
+    throw fail('the smoke configuration has no listener to edit')
+  }
+
+  await checkFieldRejection(state, cookie, baseline, options)
+
+  const { candidate, restore } = reversibleListeners(baseline)
+  const saved = await saveListeners(state, cookie, baseline, candidate, options)
+  const restored = await saveListeners(state, cookie, saved, restore, options)
+  if (!isDeepStrictEqual(restored, baseline)) {
+    throw fail('the smoke listener configuration was not restored exactly')
+  }
+}
+
+/**
  * @param {HostState} state
  * @param {string} repo
  * @param {Options} options
@@ -1191,9 +1624,10 @@ async function runSmoke(state, repo, options) {
   await releaseHeldPort(state)
   await waitForState(state, cookie, 'listening', LISTEN_TIMEOUT_MS)
   await checkProxy(held.port)
+  await checkConfiguration(state, cookie)
 
   console.log(
-    `dsh-portal smoke: dsh=${state.version} install=${install} retry=ok status=ok proxy=ok`,
+    `dsh-portal smoke: dsh=${state.version} install=${install} retry=ok status=ok proxy=ok config=ok edit=ok`,
   )
 }
 
