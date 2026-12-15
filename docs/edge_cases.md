@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved. Phase 6 is planned only; entries marked Phase 6 below describe intended behaviour and are not claims about the current code. They will be updated to `handled` with test names as the corresponding parts are approved.
 
 ## Listener
 
@@ -343,6 +343,146 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the helper mirrors the DSH resolver; the blocking `supported` job would select and test the newest 0.4 pre-release, while a stable `0.4.0` is outside the range and the non-gating probe records it. The range should be revisited with a new decision before the 0.4 line stabilises.
 
 **Status**: recorded rather than repaired; the behaviour matches the DSH resolver and the helper test `matches the DSH resolver by admitting pre-releases inside the range bounds` in `test/host-smoke.test.mjs`. Supporting the 0.4 line is not claimed.
+
+## Listener configuration editing
+
+### E-048. The Host has no configuration editor or no plugin entry
+
+**Situation**: the profile lacks the `config-editor` row from `dsh-base`, the plugin is applied directly in a test or embedding, or `ctx.fiber.entry` is absent.
+
+**Expected behaviour**: the plugin stays active with its listeners as configured, the settings page stays read-only and names the reason, and no save is written. A missing editor must not fail activation or fall back to editing the patch by hand.
+
+**Status**: not handled. D-023 and D-027 chose the optional adapter and read-only degradation; Phase 6 plans it in Part 1.
+
+### E-049. The bundle's default configuration has no listeners
+
+**Situation**: the installed row still has `listeners: []` under D-004.
+
+**Expected behaviour**: no listener, proxy, session or TLS file read starts. When the Host has the Fetch seam, the status and edit routes exist so the owner can add the first listener from Settings; without the seam the plugin stays no-effect as today. The empty status is reported as not configured, not as a route failure.
+
+**Status**: not handled. D-025 chose option A; Phase 6 changes the empty-configuration expectation in `test/status.test.mjs` and keeps the no-seam case in `test/index.test.mjs`.
+
+### E-050. A higher layer overrides the row
+
+**Situation**: a home patch on `0.3.0-rc.2` or a command-line overlay supplies the configuration, or the profile patch is not the layer `configEditor` writes.
+
+**Expected behaviour**: the save is handled only by `configEditor`. On `0.3.0-rc.2` a home override may be updated in the home patch; on `0.2.2-rc.5` and `0.2.3-alpha.4` the override is rejected and the file is left unchanged. The form shows a distinct override message and never bypasses the higher layer or writes the patch itself.
+
+**Status**: not handled. D-023 and D-027 cover the editor behaviour; Phase 6 plans the rejection path in Part 1.
+
+### E-051. Two tabs or profiles edit the same row
+
+**Situation**: one form loaded the listener array, another owner changes it, and the first form saves.
+
+**Expected behaviour**: the form sends its loaded baseline; the Host rejects the stale save with a conflict instead of silently overwriting the newer configuration. The form offers a reload and keeps the draft visible. File writes remain serialised by `configEditor`.
+
+**Status**: not handled. D-023 chose the baseline check; Phase 6 plans it in Parts 1 and 3.
+
+### E-052. A save restarts the plugin while clients are connected
+
+**Situation**: an ordinary field is saved, the plugin restarts, portal clients briefly lose their connections and the status route is absent during the gap.
+
+**Expected behaviour**: the form warns that saving restarts the Portal, shows a restarting state, re-reads the configuration and status, and only reports success once the saved listeners are present. A lost POST response is resolved by re-reading the configuration, not by assuming failure. The settings page on the Host origin survives the restart; portal clients may reconnect.
+
+**Status**: not handled. D-024 chose restart and reconnect; Phase 6 plans the feedback and recovery path in Part 3.
+
+### E-053. A save removes the last listener or rebinds an endpoint
+
+**Situation**: the owner removes a listener, clears the list, changes an existing address or port, or changes TLS settings.
+
+**Expected behaviour**: a destructive confirmation names the affected endpoints and the restart impact; cancelling changes nothing. Saving the empty list leaves the plugin active with its routes but no listener, so the indicator reports not configured and the owner can add a listener again. Clients on removed or old endpoints disconnect.
+
+**Status**: not handled. D-023, D-024 and D-026 cover confirmation and the state transitions; Phase 6 plans them in Parts 1 to 3.
+
+### E-054. TLS material is invalid or changes after validation
+
+**Situation**: the certificate or key is missing, unreadable, malformed or mismatched, or the files change between the save validation and the activation.
+
+**Expected behaviour**: the save is rejected with a field-aware message naming the certificate and key, with no fallback to plain HTTP. `configEditor` restores the prior file when activation fails, and the form keeps the draft and shows the rejection.
+
+**Status**: not handled. Phase 6 plans shared validation and the rollback test in Parts 1 and 3.
+
+### E-055. A save response is lost or the owner double-submits
+
+**Situation**: the POST fails after the write, the connection drops during the restart, or the owner activates Save twice.
+
+**Expected behaviour**: one request is in flight at a time. After an ambiguous outcome the client re-reads the configuration; if the saved listeners are present it treats the save as successful, otherwise it reports that the outcome could not be confirmed and keeps the draft. It never retries automatically while a request is pending.
+
+**Status**: not handled. Phase 6 plans this in Part 3.
+
+### E-056. A client edits the configuration through a portal listener
+
+**Situation**: the owner opens Settings through a listener instead of the Host origin and saves.
+
+**Expected behaviour**: the route is reachable because the `/api` bridge admits the owner session and the proxy presents the owner cookie. Such a client already holds owner-level access. The security guide states the boundary plainly; the plugin adds no second authentication layer and cannot distinguish a direct owner from a proxied owner without a new trust seam.
+
+**Status**: not handled. D-023 chose to document the owner-level portal path; Phase 6 plans the security guide update in Parts 1 and 4.
+
+### E-057. The form has unsaved changes when the page is left or an external edit lands
+
+**Situation**: the owner navigates away, switches settings sections, closes the page, or another tab changes the row.
+
+**Expected behaviour**: dirty state is visible, Cancel discards the draft, unmounting does not save, and a stale baseline is caught on the next save. The owner is never surprised by an automatic write.
+
+**Status**: not handled. D-023 covers the draft lifecycle; Phase 6 plans it in Part 3.
+
+### E-058. The allowlist loses its last rule
+
+**Situation**: the owner removes the final `allow` rule in the form.
+
+**Expected behaviour**: the form shows `All addresses` and saves by omitting `allow`. It never sends `allow: []`, which the configuration validator rejects.
+
+**Status**: not handled. Phase 6 plans the form behaviour in Part 3.
+
+### E-059. The listener form is long or the viewport is 390 px
+
+**Situation**: there are several listeners or many allow rules, with long IPv6 addresses and TLS paths, on a phone-sized screen.
+
+**Expected behaviour**: fields stack, the action row wraps, long values wrap without horizontal scrolling, labels and errors stay associated, and focus remains visible. The layout is checked in the owner's browser.
+
+**Status**: not handled. Phase 6 plans the CSS and the visual review in Parts 3 and 4.
+
+## Chat presence indicator
+
+### E-060. The composer dock slot is missing or moves in a future DSH
+
+**Situation**: a Host does not declare `conversation.composer.dock`, or a later release removes or renames it.
+
+**Expected behaviour**: the indicator does not render and nothing throws. The Settings page still works, and the code does not fall back to DOM access or another plugin's slot.
+
+**Status**: not handled. Phase 6 plans `ctx.slots.inject` and a missing-slot test in Part 2; a future removal remains a compatibility risk.
+
+### E-061. The Settings page and the indicator are both mounted
+
+**Situation**: the owner has Settings open while a chat session shows the composer dock, or more than one session view is mounted.
+
+**Expected behaviour**: one shared status store owns one interval and one in-flight read. The second consumer does not start another request. Polling pauses while the document is hidden or no subscriber is rendered, resumes when one is, and clears the timer and aborts a read when the last subscriber unmounts.
+
+**Status**: not handled. Phase 6 plans the shared store and duplicate-polling tests in Part 2.
+
+### E-062. The indicator has no documented way to open Settings
+
+**Situation**: the owner expects the indicator to open the Portal listeners page.
+
+**Expected behaviour**: the indicator is non-interactive and its detail text points to Settings, Portal listeners. It does not read the Settings DOM, replace the shipped settings launcher or publish a navigation API. No documented client API exposes that action today.
+
+**Status**: not handled. D-026 chose the non-interactive label; Phase 6 plans it in Part 2.
+
+### E-063. Listeners are in a mixture of states
+
+**Situation**: one listener is listening and another is retrying or failed, every listener is retrying or failed, or the list is empty.
+
+**Expected behaviour**: the indicator distinguishes active (at least one listening, none failing), partly active (at least one listening plus a retrying or failed listener), unavailable (none listening), not configured (empty list) and loading or starting. It includes listener counts in the detail and never calls the portal active merely because a listener exists.
+
+**Status**: not handled. D-026 chose the state table; Phase 6 plans the tests in Part 2.
+
+### E-064. The status route is unavailable while the plugin is absent or restarting
+
+**Situation**: the plugin has not loaded, the Host has no Fetch seam, or a save has restarted the plugin and the route is momentarily absent.
+
+**Expected behaviour**: with no prior snapshot, the indicator shows status unavailable rather than not configured or active. After a save it shows restarting until the route returns. A transient failure after a good reading keeps the last snapshot with a stale note, as the settings page already does.
+
+**Status**: not handled. D-024 and D-026 cover the restart and unavailable states; Phase 6 plans the tests in Parts 2 and 3.
 
 ## Operations
 
