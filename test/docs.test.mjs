@@ -207,3 +207,9 @@ test('the guide never recommends the internet, Funnel or port forwarding', () =>
   assert.match(guide, /port forwarding/)
   assert.match(guide, /tailscale funnel/)
 })
+
+test('the guide describes the panel as read-only under Settings and drops the Built-in plugins path', () => {
+  assert.match(guide, /## The status panel is read-only/)
+  assert.match(guide, /panel under Settings, Portal listeners is a read-only view/)
+  assert.doesNotMatch(guide, /Built-in plugins/, 'the guide still names the removed path')
+})

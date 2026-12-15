@@ -244,7 +244,7 @@ test('keeps the registry install primary and scoped, with the tarball as an alte
 
   const registryCommandAt = installSection.indexOf(`dsh plugin --profile desktop add ${scopedName}`)
   const tarballCommandAt = installSection.indexOf(
-    'dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.1.0.tgz',
+    'dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.3.0.tgz',
   )
   assert.notEqual(registryCommandAt, -1, 'the README has no registry install command')
   assert.notEqual(tarballCommandAt, -1, 'the README has no tarball install command')

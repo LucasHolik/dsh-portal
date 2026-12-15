@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { connect } from 'node:net'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { CompatibilityError } from '../src/compat.js'
 import { createCookieSession } from '../src/cookie.js'
 import { apply } from '../src/index.js'
 import { createUpgradeHandler } from '../src/upgrade.js'
@@ -771,6 +772,33 @@ test('does not leave a client reset after a refused handshake unhandled', {
   await delay(50)
   assert.equal(proxy.stats.clientCloses, 1)
   assert.equal(started.state.originCloses, 1)
+})
+
+test('answers 503 when the resolver reports a compatibility failure', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const started = await startOrigin(t, (request, socket) => {
+    acceptUpgrade(socket, request)
+  })
+  const session = createCookieSession({
+    origin: started.origin,
+    authenticatedUrl: async () => {
+      await Promise.resolve()
+      throw new CompatibilityError('webserver/entry-url', 'did not provide a non-empty entry URL')
+    },
+  })
+  const proxy = await startProxy(t, started.origin, session)
+
+  const client = await openUpgrade(proxy.port)
+
+  await client.tracked.waitFor((buffer) => buffer.includes('owner cookie is unavailable'))
+  assert.equal(client.head.status, 503, client.head.statusLine)
+  assert.ok(!client.head.statusLine.includes(TOKEN))
+  assert.ok(!client.tracked.bytes.toString('latin1').includes(TOKEN))
+
+  await withTimeout(client.closed, 5000, 'the client socket did not close after the cookie failure')
+  await waitForNoConnections(proxy.server)
+  assert.equal(started.state.upgrades.length, 0)
 })
 
 test('answers 502 when the origin is unreachable', { timeout: TEST_TIMEOUT_MS }, async (t) => {

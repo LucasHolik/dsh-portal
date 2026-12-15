@@ -10,10 +10,14 @@ const TOKEN = 'known-status-test-token-1a2b3c'
  * `withFetch` flag models a Host that predates the seam, like the merged fake
  * contexts that stub only `authenticatedUrl`.
  *
- * @param {{ withFetch?: boolean, origin?: string }} [options]
+ * @param {{ withFetch?: boolean, origin?: string, asyncDispose?: boolean }} [options]
  */
-function createFakeContext({ withFetch = true, origin = 'http://127.0.0.1:9' } = {}) {
-  /** @type {{ name: string | undefined, dispose: () => void }[]} */
+function createFakeContext({
+  withFetch = true,
+  origin = 'http://127.0.0.1:9',
+  asyncDispose = false,
+} = {}) {
+  /** @type {{ name: string | undefined, dispose: () => void | Promise<void> }[]} */
   const effects = []
   /** @type {Record<string, unknown>[]} */
   const routes = []
@@ -50,7 +54,13 @@ function createFakeContext({ withFetch = true, origin = 'http://127.0.0.1:9' } =
         register(route) {
           routes.push(route)
           return () => {
+            if (asyncDispose) {
+              return Promise.resolve().then(() => {
+                disposedRoutes.push(route)
+              })
+            }
             disposedRoutes.push(route)
+            return undefined
           }
         },
       },
@@ -77,7 +87,7 @@ async function freePort() {
 }
 
 /**
- * @param {{ effects: { dispose: () => void }[] }} ctx
+ * @param {{ effects: { dispose: () => void | Promise<void> }[] }} ctx
  */
 function disposeEffects(ctx) {
   for (const effect of ctx.effects.splice(0).reverse()) effect.dispose()
@@ -129,6 +139,34 @@ test('registers a read-only status route with the allowlist and removes it on di
   }
 
   assert.deepEqual(ctx.disposedRoutes, ctx.routes)
+})
+
+test('awaits an asynchronous status route disposer and calls it once', async () => {
+  const port = await freePort()
+  const ctx = createFakeContext({ asyncDispose: true })
+
+  apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
+
+  try {
+    assert.equal(ctx.effects.length, 1)
+    assert.equal(ctx.routes.length, 1)
+
+    const disposal = ctx.effects[0].dispose()
+    assert.equal(typeof disposal?.then, 'function', 'disposal should return a promise')
+    assert.deepEqual(
+      ctx.disposedRoutes,
+      [],
+      'the route must not be reported disposed before the promise settles',
+    )
+
+    const repeated = ctx.effects[0].dispose()
+    assert.equal(repeated, disposal, 'repeated disposal must reuse the same promise')
+
+    await disposal
+    assert.deepEqual(ctx.disposedRoutes, ctx.routes)
+  } finally {
+    disposeEffects(ctx)
+  }
 })
 
 test('does not register a status route when the Host has no exact Fetch seam', async () => {

@@ -2,9 +2,55 @@
 
 ## Open
 
-None. The Phase 4 decisions D-014 to D-019 are closed below.
+None. The Phase 5 decisions D-021 and D-022 are closed below.
 
 ## Closed
+
+### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
+
+**Question**: should the plugin keep the tested 0.2.2-rc.5 floor while adding the newer Host contract and settings slot, or move to the newer DSH line only?
+
+**Context**: the installed Desktop app runs `0.3.0-rc.2`, the newest published release on 2026-12-14. Releases `0.2.3-alpha.4` and `0.3.0-rc.2` removed `ctx.connection.authenticatedUrl` and deliver the tokenised entry URL through `webserver/entry-url`; they also removed the `settings.plugins.tab` client slot and the `@deepseek-ai/dsh-client-ui-settings-plugins` package. `0.2.2-rc.5` still uses both of the older surfaces. The stable replacements are the `webserver/entry-url` event and the `settings.section` slot with `@deepseek-ai/dsh-client-ui-settings-general`. The declared range `>=0.2.2-rc.5 <0.3.0` excludes the installed release.
+
+**Options**:
+
+- A. Add a dual Host resolver (legacy method or event) and move the panel to `settings.section`, keep the 0.2.2-rc.5 floor, widen `engines.dsh` to cover 0.3.x, and release `0.3.0`.
+- B. Support the 0.3.x line only and drop 0.2.2-rc.5, simplifying the Host and client code but abandoning the only currently tested release.
+- C. Maintain separate branches or packages per DSH line, keeping each range narrow at the cost of duplicate code and releases.
+
+**Recommendation**: A. One code line with two narrow seams is small, keeps the tested floor, and gives the installed Desktop release a supported path.
+
+**Choice**: A. Add a dual Host resolver (legacy `authenticatedUrl` or `webserver/entry-url`) and move the panel to `settings.section`, keep the 0.2.2-rc.5 floor, widen `engines.dsh` to cover 0.3.x, and release `0.3.0`.
+
+**Reason**: One code line with two narrow seams keeps the tested floor and gives the installed 0.3.0-rc.2 a supported path without duplicating the package. The stable settings slot and the event seam are both present on the tested releases.
+
+**Decided by**: the user, 2026-12-14.
+
+**Implemented**: Phase 5 on `phase-5-dsh-compat` (pull request #7), 2026-12-14. The declared range is `>=0.2.2-rc.5 <0.4.0`, the Compatibility workflow has blocking `floor` and `supported` jobs plus the non-gating out-of-range probe, the client page registers in `settings.section`, and the client page uses `@deepseek-ai/dsh-client-ui-settings-general`. Implementation note: the DSH resolver matches pre-releases with `includePrerelease`, so `<0.4.0` also admits 0.4.0 pre-releases; revisit the range with a new decision before the 0.4 line stabilises (E-046).
+
+### D-022. When is the first public release cut, and as which version?
+
+**Question**: should the owner publish `0.2.0` now, which supports only DSH 0.2.2-rc.5, or wait for Phase 5 and publish `0.3.0`, which also supports 0.2.3-alpha.4 and 0.3.0-rc.2?
+
+**Context**: `@lucasholik/dsh-portal` is not published. The release helper and [`docs/RELEASING.md`](RELEASING.md) are ready. A published `0.2.0` would install and work on 0.2.2-rc.5, including its panel, but `engines.dsh` would refuse the installed 0.3.0-rc.2. Phase 5 adds the newer support and moves the panel to the settings page that 0.2.3 and 0.3 require. The release path is currently blocked by B-008: the release commit would fail the suite because `test/package.test.mjs` pins `0.1.0`; Phase 5, Part 3 fixes that before any publish.
+
+**Options**:
+
+- A. Wait for Phase 5, then cut `0.3.0` as the first public release with the full tested range.
+- B. Publish `0.2.0` now for 0.2.2-rc.5 users, then `0.3.0` after Phase 5.
+- C. Publish `0.2.0` now and leave 0.3.x out of scope.
+
+**Recommendation**: A. It avoids publishing a version that cannot run on the owner's current Desktop release, and the first public version therefore matches the newest tested line.
+
+**Choice**: A. Wait for Phase 5, then cut `0.3.0` as the first public release with the full tested range. The owner publishes manually with `npm publish --access public` after the Phase 5 pull request merges.
+
+**Reason**: It avoids publishing a version that cannot run on the owner's current Desktop release, so the first public version matches the newest tested line and the release process is proved once. The publish remains a deliberate human step (D-016).
+
+**Decided by**: the user, 2026-12-14.
+
+**Status**: Phase 5 is complete and recorded in `docs/completed_plan.md`. The owner merges pull request #7 and publishes `0.3.0` manually with `npm publish --access public` after the merge; no agent merges or publishes.
+
+The Phase 4 decisions D-014 to D-020 follow.
 
 ### D-020. What should the compatibility job assert when the newest DSH breaks the Host contract?
 
@@ -24,6 +70,8 @@ None. The Phase 4 decisions D-014 to D-019 are closed below.
 **Reason**: This keeps the pull request path honest and green while recording the 0.2.3 contract break on every run, which is the evidence a later decision needs. It avoids claiming compatibility the code does not provide and avoids dropping the matrix entirely. Supporting 0.2.3 remains a new decision and implementation.
 
 **Decided by**: the user, 2026-12-14.
+
+**Superseded by**: D-021 for the declared range and the job-gating rule; the range is now `>=0.2.2-rc.5 <0.4.0`, with blocking `floor` and `supported` jobs and a non-gating out-of-range probe. The tested floor and the requirement to test before widening still stand.
 
 ### D-014. Where should the package be published?
 
@@ -166,6 +214,8 @@ None. The Phase 4 decisions D-014 to D-019 are closed below.
 **Reason**: the route gives the panel live plugin-owned state with no dependency, no new transport and no codegen, and it reuses the existing authentication and trust fence. There is no push channel for plugin state, so the panel polls. Retention and the pause keep a transient failure and a hidden tab from degrading the reading or wasting work. The panel stays read-only; editing remains in the profile's `cordis.patch.yml`.
 
 **Decided by**: the overseer, under the user's instruction to implement `docs/plan.md`, 2026-12-14.
+
+**Updated by**: D-021 for the client slot; the panel now registers in `settings.section` through `@deepseek-ai/dsh-client-ui-settings-general` rather than `settings.plugins.tab`. The route, polling and read-only design stand.
 
 ### D-010. How should listener state be reported?
 

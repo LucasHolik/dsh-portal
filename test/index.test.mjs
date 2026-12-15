@@ -23,23 +23,31 @@ const STUB_BODY = 'dsh-portal stub origin\n'
  * are stubbed even though some tests never reach the proxy, because activation
  * always captures them.
  *
- * @param {{ logger?: { warn: (...args: unknown[]) => void }, origin?: string }} [options]
+ * @param {{
+ *   logger?: { warn: (...args: unknown[]) => void },
+ *   origin?: string,
+ *   seam?: 'legacy' | 'event',
+ *   eventEntries?: (baseUrl: string) => { label: string, url: string, open: boolean }[],
+ * }} [options]
  */
-function createFakeContext({ logger, origin = 'http://127.0.0.1:9' } = {}) {
-  /** @type {{ name: string | undefined, dispose: () => void }[]} */
+function createFakeContext({
+  logger,
+  origin = 'http://127.0.0.1:9',
+  seam = 'legacy',
+  eventEntries,
+} = {}) {
+  /** @type {{ name: string | undefined, dispose: () => void | Promise<void> }[]} */
   const effects = []
 
-  return {
+  const ctx = {
     effects,
     logger,
     webServer: {
       getOrigin: () => origin,
     },
-    connection: {
-      authenticatedUrl: (url) => `${url}/?token=${TOKEN}`,
-    },
+    connection: seam === 'legacy' ? { authenticatedUrl: (url) => `${url}/?token=${TOKEN}` } : {},
     /**
-     * @param {() => () => void} callback
+     * @param {() => () => void | Promise<void>} callback
      * @param {string} [name]
      */
     effect(callback, name) {
@@ -48,6 +56,18 @@ function createFakeContext({ logger, origin = 'http://127.0.0.1:9' } = {}) {
       return dispose
     },
   }
+
+  if (seam === 'event') {
+    ctx.emit = (subject, event, baseUrl, entries) => {
+      if (event !== 'webserver/entry-url') return
+      const provided = eventEntries?.(baseUrl) ?? [
+        { label: 'dsh web', url: `${baseUrl}/?token=${TOKEN}`, open: true },
+      ]
+      for (const entry of provided) entries.push(entry)
+    }
+  }
+
+  return ctx
 }
 
 /**
@@ -263,6 +283,84 @@ test('starts every configured listener, proxies to the origin and closes them on
   await expectRefused(secondPort)
 })
 
+test('activates through the webserver/entry-url seam, proxies and disposes', async () => {
+  const [port] = await freePorts(1)
+  const stub = await startStubOrigin()
+  const ctx = createFakeContext({ origin: stub.origin, seam: 'event' })
+
+  apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
+
+  assert.equal(ctx.effects.length, 1)
+  try {
+    const response = await get(port)
+    assert.equal(response.status, 200)
+    assert.equal(response.body, STUB_BODY)
+  } finally {
+    disposeEffects(ctx)
+    await closeQuietly(stub.server)
+  }
+})
+
+test('resolves webserver/entry-url lazily after the loader settles at the first exchange', async () => {
+  const [port] = await freePorts(1)
+  const stub = await startStubOrigin()
+  let ready = false
+  let loaderCalls = 0
+  /** @type {() => void} */
+  let releaseLoader = () => {}
+  /** @type {() => void} */
+  let markLoaderCalled = () => {}
+  const loaderSettled = new Promise((resolve) => {
+    releaseLoader = () => resolve(undefined)
+  })
+  const loaderCalled = new Promise((resolve) => {
+    markLoaderCalled = () => resolve(undefined)
+  })
+  const ctx = createFakeContext({
+    origin: stub.origin,
+    seam: 'event',
+    eventEntries: (baseUrl) =>
+      ready ? [{ label: 'dsh web', url: `${baseUrl}/?token=${TOKEN}`, open: true }] : [],
+  })
+  ctx.get = (name) => {
+    assert.equal(name, 'loader')
+    return {
+      await() {
+        loaderCalls += 1
+        markLoaderCalled()
+        return loaderSettled.then(() => {
+          ready = true
+        })
+      },
+    }
+  }
+
+  apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
+  assert.equal(ctx.effects.length, 1)
+
+  try {
+    const pending = get(port).then(
+      (response) => ({ response }),
+      (error) => ({ error }),
+    )
+    await withTimeout(loaderCalled, 5000, 'the resolver did not wait for the loader')
+    assert.equal(loaderCalls, 1)
+    releaseLoader()
+    const outcome = await withTimeout(
+      pending,
+      5000,
+      'the first exchange did not resolve after the loader settled',
+    )
+    if ('error' in outcome) throw outcome.error
+    assert.equal(outcome.response.status, 200)
+    assert.equal(outcome.response.body, STUB_BODY)
+  } finally {
+    releaseLoader()
+    disposeEffects(ctx)
+    await closeQuietly(stub.server)
+  }
+})
+
 test('an empty configuration registers no effect and starts no server', () => {
   for (const config of [undefined, null, {}]) {
     const ctx = createFakeContext()
@@ -452,6 +550,26 @@ test('fails activation with a named compatibility error when the Host contract i
   await expectRefused(port)
 })
 
+test('fails activation before any effect when neither entry-URL seam exists', () => {
+  const ctx = createFakeContext()
+  ctx.connection = {}
+
+  assert.throws(
+    () => apply(ctx, { listeners: [{ address: '127.0.0.1', port: 3088 }] }),
+    (error) => {
+      assert.ok(error instanceof CompatibilityError)
+      assert.equal(error.name, 'CompatibilityError')
+      assert.equal(error.contract, 'ctx.connection.authenticatedUrl')
+      assert.match(error.message, /ctx\.connection\.authenticatedUrl/)
+      assert.match(error.message, /webserver\/entry-url/)
+      assert.ok(error.message.includes(TESTED_DSH_RANGE))
+      assert.ok(!error.message.includes(TOKEN), 'the compatibility error must not carry the token')
+      return true
+    },
+  )
+  assert.deepEqual(ctx.effects, [])
+})
+
 test('a configuration error wins over a missing Host contract', () => {
   const ctx = createFakeContext()
   ctx.webServer = {}
@@ -601,6 +719,47 @@ test('starts a listener with an allowlist and leaves a listener without one unre
   } finally {
     disposeEffects(ctx)
     await closeQuietly(stub.server)
+  }
+})
+
+test('disposal awaits an asynchronous status route disposer and stays idempotent', async () => {
+  const [port] = await freePorts(1)
+  const ctx = createFakeContext()
+  /** @type {() => void} */
+  let releaseRouteDisposal = () => {}
+  let routeDisposals = 0
+  const pendingRouteDisposal = new Promise((resolve) => {
+    releaseRouteDisposal = resolve
+  })
+
+  ctx.connection.fetch = {
+    register(route) {
+      assert.equal(route.path, '/api/dsh-portal/status')
+      return () => {
+        routeDisposals += 1
+        return pendingRouteDisposal
+      }
+    },
+  }
+
+  apply(ctx, { listeners: [{ address: '127.0.0.1', port }] })
+
+  try {
+    assert.equal(ctx.effects.length, 1)
+    const first = ctx.effects[0].dispose()
+    assert.equal(typeof first?.then, 'function', 'disposal should return a promise')
+    const second = ctx.effects[0].dispose()
+    assert.equal(second, first, 'repeated disposal must reuse the same promise')
+    assert.equal(routeDisposals, 1, 'the status route disposer must run once')
+
+    // The listeners must close even while the status route disposer is pending.
+    await expectRefused(port)
+
+    releaseRouteDisposal()
+    await first
+  } finally {
+    releaseRouteDisposal()
+    disposeEffects(ctx)
   }
 })
 

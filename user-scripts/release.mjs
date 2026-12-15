@@ -342,17 +342,39 @@ function runGates() {
 }
 
 /**
+ * Put the two version files back to their committed state after a failed bump
+ * or a failed post-bump gate, so a rerun starts from a clean tree.
+ */
+function restoreVersionFiles() {
+  console.log(`Restoring ${VERSION_FILES.join(' and ')} to the committed version`)
+  const restored = runProcess('git', ['checkout', '--', ...VERSION_FILES], { capture: true })
+  if (restored.status !== 0) {
+    fail(
+      `could not restore ${VERSION_FILES.join(' and ')} after the failed release: ${(restored.stderr ?? '').trim()}`,
+    )
+  }
+}
+
+/**
  * @param {string} version
  */
 function bumpAndCommit(version) {
   console.log(`Updating package.json and package-lock.json to ${version}`)
   const bumped = runNpm(['version', version, '--no-git-tag-version'])
   if (bumped.status !== 0) {
+    restoreVersionFiles()
     fail(`npm version ${version} failed; package.json and package-lock.json were not updated`)
   }
 
-  const updated = readVersions()
+  let updated
+  try {
+    updated = readVersions()
+  } catch (error) {
+    restoreVersionFiles()
+    throw error
+  }
   if (updated !== version) {
+    restoreVersionFiles()
     fail(`the version bump left package.json at ${updated} instead of ${version}`)
   }
 
@@ -363,9 +385,17 @@ function bumpAndCommit(version) {
     .map((line) => line.slice(3).split(' -> ').pop())
   const unexpected = changed.filter((path) => !VERSION_FILES.includes(path))
   if (unexpected.length > 0) {
+    restoreVersionFiles()
     fail(
       `the version bump changed files outside ${VERSION_FILES.join(' and ')}: ${unexpected.join(', ')}`,
     )
+  }
+
+  try {
+    runGates()
+  } catch (error) {
+    restoreVersionFiles()
+    throw error
   }
 
   console.log(`Committing Release ${version}`)

@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 3 is complete: retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status panel are approved.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved.
 
 ## Listener
 
@@ -190,11 +190,11 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 ### E-027. The Settings tab is visited and then hidden
 
-**Situation**: the user opens Portal listeners, then switches to another Built-in plugins tab. The section keeps a visited tab mounted while hidden.
+**Situation**: the user opens Portal listeners, then switches to another settings page or view. The settings shell may keep a visited section mounted while it is hidden or detached.
 
 **Expected behaviour**: the panel stops polling while it is not rendered, and resumes when it is shown again.
 
-**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
+**Status**: handled by `pauses polling while hidden, never overlaps reads, and aborts a hung read` and `skips a tick while the panel root is not rendered, and resumes when it is` in `test/client.test.mjs` (Phase 3, Part 3). The page now registers in `settings.section`, so the settings shell owns visibility. The tick checks `document.visibilityState` and whether the panel root has any client rects; the five-second cadence and manual Refresh are unchanged.
 
 ### E-028. A status read hangs
 
@@ -278,7 +278,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the plugin refuses to activate with a named compatibility error, the declared range excludes that release, and the compatibility probe records the break without gating pull requests.
 
-**Status**: handled by `src/compat.js` (the named `CompatibilityError`), the blocking `supported` job and the non-gating `probe` job in `.github/workflows/compat.yml`, and the README matrix (D-020). Not repaired: supporting `0.2.3` needs a new decision and a seam on `webserver/entry-url`; `engines.dsh` stays `>=0.2.2-rc.5 <0.3.0`.
+**Status**: repaired in Phase 5, Part 1. `src/compat.js` now prefers `ctx.connection.authenticatedUrl` when present and otherwise resolves the tokenised entry URL from `webserver/entry-url`, lazily at the first exchange for DSH 0.3 (E-041, E-043). The declared range is now `>=0.2.2-rc.5 <0.4.0`; the Compatibility workflow has blocking `floor` and `supported` jobs plus the non-gating out-of-range probe (D-021).
 
 ### E-038. The CI runner has no pnpm, so the bundle install falls back
 
@@ -294,7 +294,55 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the manual dispatch and the first scheduled run happen once the file is on `main`; until then the job is proved locally and by static review.
 
-**Status**: not handled by the repository, because this is a GitHub rule. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5 and 0.2.3-alpha.4, and the workflow is guarded by `test/workflow.test.mjs`; the first real dispatch is deferred to after the Phase 4 pull request merges, and is recorded as an open verification for the next session.
+**Status**: closed for the dispatch path. `test/e2e.test.mjs` passed 4/4 locally against disposable Hosts for 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.2, the workflow is guarded by `test/workflow.test.mjs`, and the first real `e2e.yml` dispatch from `main`, run 49361996239, is green (recorded in `docs/completed_plan.md`); the weekly schedule now starts from `main`.
+
+### E-041. The current DSH contributes no tokenised entry URL
+
+**Situation**: on DSH 0.2.3 or 0.3, the token provider is absent, fails to load, or appends no entry for the Host origin when `webserver/entry-url` is emitted.
+
+**Expected behaviour**: activation or the first cookie exchange fails with a named `CompatibilityError` that names `webserver/entry-url`; the plugin never falls back to a tokenless URL or quietly proxies unauthenticated requests.
+
+**Status**: handled by `src/compat.js` and `src/cookie.js` (Phase 5, Part 1). Legacy `ctx.connection.authenticatedUrl` is preferred; otherwise the resolver emits `webserver/entry-url`, selects a non-empty entry preferring `dsh web`, waits for the loader and emits once more, and fails closed with a `CompatibilityError` naming `webserver/entry-url` when no entry arrives. The cookie exchange deadline bounds the wait, and a compatibility failure is answered `503` on both the HTTP and upgrade paths. Tests: `fails at resolver call time when webserver/entry-url contributes no usable entry URL`, `fails when the webserver/entry-url emitter throws without leaking a tokenised URL` and `waits for the loader and emits webserver/entry-url once more` in `test/compat.test.mjs`; `fails activation before any effect when neither entry-URL seam exists` and `resolves webserver/entry-url lazily after the loader settles at the first exchange` in `test/index.test.mjs`; `a compatibility failure from the resolver rejects and the session can retry`, `an asynchronous compatibility failure rejects and the session can retry` and `the exchange deadline bounds a pending resolver and starts no late exchange` in `test/cookie.test.mjs`; `answers 503 when the resolver reports a compatibility failure` in `test/proxy.test.mjs` and `test/upgrade.test.mjs`. Disposable-Host smoke passed on 0.2.2-rc.5 and 0.3.0-rc.2. The tokenised URL is proved once when available and never logged, stored or attached to an error.
+
+### E-042. The client settings slot moves again
+
+**Situation**: a future DSH removes `settings.section` or stops mounting `@deepseek-ai/dsh-client-ui-settings-general`.
+
+**Expected behaviour**: the panel registers in the successor slot or is reported missing; it never throws, blanks another settings page, or writes outside its component.
+
+**Status**: handled for the current range in Phase 5, Part 2. The page registers in `settings.section` through `@deepseek-ai/dsh-client-ui-settings-general` with id `portal`, order 30 and the Portal listeners label, and the panel renders with no props. `cordis_inspect` on the running 0.3.0-rc.2 client confirmed the slot exists and its catalog states Settings shows every entry while the Plugins page also shows the registering bundle row; a served-module check on a disposable 0.3.0-rc.2 profile found the module listed in `__DSH_BOOT__` and the served batch containing the `settings.section` registration. Tests: `registers and disposes the settings.section page and renders it with no props` in `test/client.test.mjs`, the inject assertion in `test/package.test.mjs` and the Settings copy assertion in `test/docs.test.mjs`. The client cannot report a missing slot to the Host log, so a future removal remains a compatibility risk covered by CI and the user's visual check; the rendered appearance remains unverified without the owner's browser.
+
+### E-043. The 0.3 token provider registers its entry-URL listener after plugin activation
+
+**Situation**: DSH 0.3's `@deepseek-ai/dsh-host-authentication-token` registers its `ctx.on('webserver/entry-url', ...)` listener near the end of its asynchronous apply, so a plugin activated earlier sees the event return no entries.
+
+**Expected behaviour**: activation succeeds once a structural seam exists, the event resolver runs lazily at the first cookie exchange, and a genuine absence still fails closed with a named `CompatibilityError` naming `webserver/entry-url` instead of proxying without a token.
+
+**Status**: handled by the lazy event resolver and loader wait in `src/compat.js`, with the exchange deadline in `src/cookie.js`; covered by `waits for the loader and emits webserver/entry-url once more` in `test/compat.test.mjs` and `resolves webserver/entry-url lazily after the loader settles at the first exchange` in `test/index.test.mjs`. Attempt 1 failed the disposable-Host smoke on 0.3.0-rc.2 before this fix; attempt 2 passed the smoke on 0.2.2-rc.5 and 0.3.0-rc.2.
+
+### E-044. A future non-`dsh web` entry provider contributes a tokenless URL
+
+**Situation**: the resolver accepts the first non-empty `webserver/entry-url` entry when no `dsh web` entry is present. Today only the token provider listens.
+
+**Expected behaviour**: the plugin never proxies without an owner cookie; a non-token entry URL makes the exchange fail closed rather than opening access.
+
+**Status**: not handled beyond fail-closed exchange, recorded from the Part 1 review. The resolver still prefers `dsh web`; if a future DSH release adds another entry provider, the selection rule needs a new decision.
+
+### E-045. The out-of-range compatibility probe has no release to test
+
+**Situation**: every published DSH release satisfies `engines.dsh`; on 2026-12-14 the newest is `0.3.0-rc.2` and no published release is above the range.
+
+**Expected behaviour**: the non-gating probe records that no out-of-range release exists and completes without installing or booting DSH; the blocking `floor` and `supported` jobs still prove the range.
+
+**Status**: handled by the probe's `none` convention and the workflow's guarded install and smoke steps. Tests: `selects the newest published release above the supported range, or none` and `prints none and exits 0 when the probe has no out-of-range release` in `test/host-smoke.test.mjs`; `selects the floor and supported DSH for the blocking jobs and probes above the range`, `skips the probe install and Host smoke when no out-of-range release exists` and `records the probe version, outcome and token-free failure reason` in `test/workflow.test.mjs`. The probe remains the only tolerant job.
+
+### E-046. A future 0.4 pre-release satisfies the `<0.4.0` upper bound
+
+**Situation**: DSH matches `engines.dsh` with `semver.satisfies(..., { includePrerelease: true })`, so a published `0.4.0` pre-release sorts below `0.4.0` and satisfies `>=0.2.2-rc.5 <0.4.0`.
+
+**Expected behaviour**: the helper mirrors the DSH resolver; the blocking `supported` job would select and test the newest 0.4 pre-release, while a stable `0.4.0` is outside the range and the non-gating probe records it. The range should be revisited with a new decision before the 0.4 line stabilises.
+
+**Status**: recorded rather than repaired; the behaviour matches the DSH resolver and the helper test `matches the DSH resolver by admitting pre-releases inside the range bounds` in `test/host-smoke.test.mjs`. Supporting the 0.4 line is not claimed.
 
 ## Operations
 
@@ -339,3 +387,11 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: the helper recognises the already-cut release, creates no second commit or tag, never force-pushes or moves a pushed tag, and refuses a tag that does not name the release commit.
 
 **Status**: partly handled by `user-scripts/release.mjs` (Phase 4, Part 4). A remote-only tag is fetched and verified, and the helper refuses a tag whose commit subject is not `Release X.Y.Z` or whose commit is not an ancestor of `HEAD`; a rerun after later commits reports the release and deliberately leaves those commits unpushed. A local tag on a non-commit object is not caught by the taken-tag check, because `rev-parse tag^{commit}` fails and the helper treats it as absent; the run then stops when tag creation fails, after the version commit. The operator inspects the tag and recovers by hand. Recorded from the Part 4 review; no path rewrites history and none force-pushes.
+
+### E-047. A nested `node --test` inherits `NODE_TEST_CONTEXT` and runs zero tests
+
+**Situation**: the disposable release-commit proof in `test/release.test.mjs` runs the real suite from inside the outer test process; an inherited `NODE_TEST_CONTEXT=child-v8` makes the nested Node test runner report zero tests and exit 0.
+
+**Expected behaviour**: the proof runs the real tests and cannot pass vacuously.
+
+**Status**: handled in `test/release.test.mjs` by deleting `NODE_TEST_CONTEXT` from the proof's child environment and preventing recursion with `DSH_PORTAL_RELEASE_PROOF_CHILD`; test name `a disposable release commit with a bumped version passes the post-bump checks`.

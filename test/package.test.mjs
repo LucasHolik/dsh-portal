@@ -5,6 +5,9 @@ import test from 'node:test'
 const manifestUrl = new URL('../package.json', import.meta.url)
 const manifest = JSON.parse(readFileSync(manifestUrl, 'utf8'))
 
+const lockUrl = new URL('../package-lock.json', import.meta.url)
+const lock = JSON.parse(readFileSync(lockUrl, 'utf8'))
+
 const patchUrl = new URL('../cordis.patch.yml', import.meta.url)
 const patch = readFileSync(patchUrl, 'utf8')
 
@@ -61,16 +64,33 @@ function assertPlausibleSvg(svg, { width, height, maxBytes, label }) {
 
 test('declares the bundle manifest and the exact DSH engine range', () => {
   assert.equal(manifest.name, '@lucasholik/dsh-portal')
-  assert.equal(manifest.version, '0.1.0')
   assert.equal(manifest.type, 'module')
   assert.equal(manifest.license, 'MIT')
   assert.equal(manifest.author, 'Lucas Holik')
   assert.equal(manifest.repository.url, 'git+https://github.com/LucasHolik/dsh-portal.git')
-  assert.equal(manifest.engines.node, '>=24.9.0')
-  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.3.0')
+  assert.equal(manifest.engines.node, '^24.22.3 || >=26.13.1')
+  assert.equal(manifest.engines.dsh, '>=0.2.2-rc.5 <0.4.0')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
   assert.deepEqual(manifest.dependencies ?? {}, {})
   assert.deepEqual(manifest.devDependencies, { '@biomejs/biome': '2.6.10' })
+})
+
+test('keeps a strict X.Y.Z version that agrees with the lockfile', () => {
+  assert.match(
+    manifest.version,
+    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/,
+    'package.json version is not a strict X.Y.Z version',
+  )
+  assert.equal(
+    lock.version,
+    manifest.version,
+    'package-lock.json top-level version disagrees with package.json',
+  )
+  assert.equal(
+    lock.packages?.['']?.version,
+    manifest.version,
+    'package-lock.json packages[""].version disagrees with package.json',
+  )
 })
 
 test('agrees on the scoped name across the manifest, patch, README and detail page', () => {
@@ -220,7 +240,11 @@ test('declares the client manifest for the Web GUI', () => {
   assert.equal(manifest.dsh.client.immediately, true)
   assert.deepEqual(manifest.dsh.client.inject, [
     '@deepseek-ai/dsh-client-locale',
-    '@deepseek-ai/dsh-client-ui-settings-plugins',
+    '@deepseek-ai/dsh-client-ui-settings-general',
   ])
+  assert.ok(
+    !manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings-plugins'),
+    'the removed settings-plugins package must not be injected',
+  )
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
 })

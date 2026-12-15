@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { CompatibilityError } from './compat.js'
 
 /** Default deadline for one token exchange, in milliseconds. */
 const DEFAULT_TIMEOUT_MS = 10_000
@@ -28,7 +29,7 @@ export class CookieExchangeError extends Error {
 /**
  * @typedef {object} CookieSessionOptions
  * @property {string} origin Loopback origin of the Host web server.
- * @property {(baseUrl: string) => string} authenticatedUrl Host helper that adds the launch token.
+ * @property {(baseUrl: string) => string | Promise<string>} authenticatedUrl Host helper that adds the launch token.
  * @property {number} [timeoutMs] Deadline for one exchange, in milliseconds.
  */
 
@@ -200,10 +201,12 @@ function drainResponse(response, timeoutMs) {
  * Perform one token exchange and resolve the owner cookie header.
  *
  * The request carries no cookie and follows no redirect: the login endpoint
- * answers with the cookie on the redirect response itself.
+ * answers with the cookie on the redirect response itself. The exchange
+ * deadline starts before the resolver is called, so a pending resolver cannot
+ * outlive it either.
  *
  * @param {string} origin
- * @param {(baseUrl: string) => string} authenticatedUrl
+ * @param {(baseUrl: string) => string | Promise<string>} authenticatedUrl
  * @param {number} timeoutMs
  * @returns {Promise<string>}
  */
@@ -219,6 +222,8 @@ function exchange(origin, authenticatedUrl, timeoutMs) {
     let settled = false
     /** @type {NodeJS.Timeout | undefined} */
     let timer
+    /** @type {import('node:http').ClientRequest | undefined} */
+    let request
 
     /**
      * @param {string} cookieHeader
@@ -240,55 +245,86 @@ function exchange(origin, authenticatedUrl, timeoutMs) {
       reject(error)
     }
 
-    let tokenisedUrl
-    try {
-      tokenisedUrl = authenticatedUrl(origin)
-    } catch {
-      fail(new CookieExchangeError(origin, 'the authenticated URL could not be built'))
-      return
-    }
-
-    let request
-    try {
-      request = requestFn(tokenisedUrl, { method: 'GET', agent: false }, (response) => {
-        if (settled) {
-          drainResponse(response, timeoutMs)
-          return
-        }
-
-        const status = response.statusCode ?? 0
-        const cookieHeader = readSetCookie(response.headers['set-cookie'])
-        drainResponse(response, timeoutMs)
-
-        if (status >= 400) {
-          fail(new CookieExchangeError(origin, `origin answered ${status}`))
-          return
-        }
-        if (cookieHeader === null) {
-          fail(new CookieExchangeError(origin, 'origin did not set a cookie'))
-          return
-        }
-        succeed(cookieHeader)
-      })
-    } catch {
-      fail(new CookieExchangeError(origin, 'the exchange request could not be created'))
-      return
-    }
-
-    request.on('error', (cause) => {
-      if (cause instanceof CookieExchangeError) {
-        fail(cause)
+    /**
+     * Start the request once the resolver supplies the tokenised URL.
+     *
+     * @param {string} tokenisedUrl
+     */
+    function send(tokenisedUrl) {
+      if (settled) return
+      if (typeof tokenisedUrl !== 'string' || tokenisedUrl.length === 0) {
+        fail(new CookieExchangeError(origin, 'the authenticated URL could not be built'))
         return
       }
-      fail(new CookieExchangeError(origin, describeNetworkError(cause), { cause }))
-    })
+      try {
+        request = requestFn(tokenisedUrl, { method: 'GET', agent: false }, (response) => {
+          if (settled) {
+            drainResponse(response, timeoutMs)
+            return
+          }
+
+          const status = response.statusCode ?? 0
+          const cookieHeader = readSetCookie(response.headers['set-cookie'])
+          drainResponse(response, timeoutMs)
+
+          if (status >= 400) {
+            fail(new CookieExchangeError(origin, `origin answered ${status}`))
+            return
+          }
+          if (cookieHeader === null) {
+            fail(new CookieExchangeError(origin, 'origin did not set a cookie'))
+            return
+          }
+          succeed(cookieHeader)
+        })
+      } catch {
+        fail(new CookieExchangeError(origin, 'the exchange request could not be created'))
+        return
+      }
+
+      request.on('error', (cause) => {
+        if (cause instanceof CookieExchangeError) {
+          fail(cause)
+          return
+        }
+        fail(new CookieExchangeError(origin, describeNetworkError(cause), { cause }))
+      })
+
+      request.end()
+    }
 
     timer = setTimeout(() => {
       fail(new CookieExchangeError(origin, `timed out after ${timeoutMs} ms`))
-      request.destroy()
+      request?.destroy()
     }, timeoutMs)
 
-    request.end()
+    /** @type {string | Promise<string>} */
+    let resolved
+    try {
+      resolved = authenticatedUrl(origin)
+    } catch (error) {
+      // A resolver that has lost its Host seam reports a named, token-free
+      // compatibility failure; let it reach the caller instead of hiding it
+      // behind a generic exchange error.
+      if (error instanceof CompatibilityError) {
+        fail(error)
+      } else {
+        fail(new CookieExchangeError(origin, 'the authenticated URL could not be built'))
+      }
+      return
+    }
+
+    Promise.resolve(resolved)
+      .then((tokenisedUrl) => {
+        send(tokenisedUrl)
+      })
+      .catch((error) => {
+        if (error instanceof CompatibilityError) {
+          fail(error)
+          return
+        }
+        fail(new CookieExchangeError(origin, 'the authenticated URL could not be built'))
+      })
   })
 }
 

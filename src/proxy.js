@@ -1,5 +1,6 @@
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import { CompatibilityError } from './compat.js'
 import { CookieExchangeError } from './cookie.js'
 
 /**
@@ -404,7 +405,7 @@ function hasRequestBody(headers) {
  */
 function respondForFailure(request, response, error) {
   request.resume()
-  if (error instanceof CookieExchangeError) {
+  if (error instanceof CookieExchangeError || error instanceof CompatibilityError) {
     respond(response, 503, 'the owner cookie is unavailable')
   } else {
     respond(response, 502, 'the origin is unreachable')

@@ -338,8 +338,10 @@ function createFakeContext() {
   const bound = []
   /** @type {string[]} */
   const injections = []
-  /** @type {{ options: Record<string, unknown>, component: unknown }[]} */
+  /** @type {{ options: Record<string, unknown>, component: unknown, disposed: boolean }[]} */
   const registrations = []
+  /** @type {(() => void)[]} */
+  const slotDisposers = []
   let localeDisposed = false
 
   const ctx = {
@@ -376,15 +378,20 @@ function createFakeContext() {
        */
       inject(key, callback) {
         injections.push(key)
-        return callback()
+        const dispose = callback()
+        slotDisposers.push(dispose)
+        return dispose
       },
       /**
        * @param {Record<string, unknown>} options
        * @param {unknown} component
        */
       register(options, component) {
-        registrations.push({ options, component })
-        return () => {}
+        const registration = { options, component, disposed: false }
+        registrations.push(registration)
+        return () => {
+          registration.disposed = true
+        }
       },
     },
   }
@@ -396,6 +403,7 @@ function createFakeContext() {
     bound,
     injections,
     registrations,
+    slotDisposers,
     isLocaleDisposed: () => localeDisposed,
   }
 }
@@ -565,7 +573,7 @@ function clickRefresh(tree) {
   button.props.onClick()
 }
 
-test('registers the @lucasholik/dsh-portal module and its tab and locale, and disposes them cleanly', async () => {
+test('registers the @lucasholik/dsh-portal module and its section and locale, and disposes them cleanly', async () => {
   const definitions = await loadClient()
   assert.equal(definitions.length, 1, 'the script should register exactly one module')
 
@@ -637,14 +645,18 @@ test('registers the @lucasholik/dsh-portal module and its tab and locale, and di
 
   assert.equal(fake.effects.length, 1)
   assert.equal(fake.effects[0].name, 'dsh-portal: locale')
-  assert.deepEqual(fake.injections, ['settings.plugins.tab'])
+  assert.deepEqual(fake.injections, ['settings.section'])
 
   assert.equal(fake.registrations.length, 1)
   const { options, component } = fake.registrations[0]
-  assert.equal(options.name, 'settings.plugins.tab')
+  assert.equal(options.name, 'settings.section')
   assert.equal(options.id, 'portal')
-  assert.equal(options.order, 20)
-  assert.equal(options.locale, 'dsh-portal')
+  assert.equal(options.order, 30)
+  assert.equal(
+    'locale' in options,
+    false,
+    'the section registration must not carry a locale option',
+  )
   assert.equal(typeof options.label, 'function')
   assert.equal(options.label(), 'dsh-portal:tab')
   assert.equal(typeof component, 'function')
@@ -652,6 +664,55 @@ test('registers the @lucasholik/dsh-portal module and its tab and locale, and di
   // The locale disposer returned by ctx.effect runs when the plugin unloads.
   for (const effect of fake.effects.splice(0).reverse()) effect.dispose()
   assert.equal(fake.isLocaleDisposed(), true)
+})
+
+test('registers and disposes the settings.section page and renders it with no props', async () => {
+  const definitions = await loadClient()
+  const timers = createTimerHarness()
+  const calls = []
+  const restoreFetch = installFetch(async (url, init) => {
+    calls.push({ url, init })
+    return jsonResponse({ listeners: [] })
+  })
+  const renderer = createRenderer()
+
+  try {
+    const plugin = /** @type {{ apply: (ctx: object) => void }} */ (
+      definitions[0].factory(() => renderer.react)
+    )
+    const fake = createFakeContext()
+    plugin.apply(fake.ctx)
+
+    assert.deepEqual(fake.injections, ['settings.section'])
+    assert.equal(fake.registrations.length, 1)
+    const registration = fake.registrations[0]
+    assert.equal(registration.options.name, 'settings.section')
+    assert.equal(registration.options.order, 30)
+
+    // The section owner's close affordance and standard props are not needed:
+    // the component renders with no props at all.
+    renderer.mount(registration.component)
+    await flush()
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/dsh-portal/status')
+    assert.equal(
+      textOf(find(renderer.tree, (element) => element.type === 'h2')),
+      'Portal listeners',
+    )
+    assert.equal(
+      textOf(find(renderer.tree, hasClass('dsh-portal-intro'))),
+      "Read-only view of this plugin's listeners and who may reach them.",
+    )
+    assert.equal(renderer.tree.props.className, 'dsh-portal-panel')
+    assert.equal(renderer.tree.props.close, undefined)
+
+    for (const dispose of fake.slotDisposers.splice(0).reverse()) dispose()
+    assert.equal(registration.disposed, true, 'disposing the slot entry should unregister the page')
+  } finally {
+    renderer.unmount()
+    restoreFetch()
+    timers.restore()
+  }
 })
 
 test('stays a classic script with no primitives, iframe or document-body writes', () => {

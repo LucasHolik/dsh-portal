@@ -4,6 +4,7 @@ import { createServer, request as httpRequest } from 'node:http'
 import { connect } from 'node:net'
 import test from 'node:test'
 import { gzipSync } from 'node:zlib'
+import { CompatibilityError } from '../src/compat.js'
 import { createCookieSession } from '../src/cookie.js'
 import { apply } from '../src/index.js'
 import { createProxyHandler } from '../src/proxy.js'
@@ -140,13 +141,16 @@ async function startOrigin(t, handler, { host = '127.0.0.1', protect = true } = 
  *
  * @param {import('node:test').TestContext} t
  * @param {string} origin
+ * @param {ReturnType<typeof createCookieSession>} [sessionOverride]
  * @returns {Promise<{ port: number, server: import('node:http').Server, session: ReturnType<typeof createCookieSession> }>}
  */
-async function startProxy(t, origin) {
-  const session = createCookieSession({
-    origin,
-    authenticatedUrl: (baseUrl) => `${baseUrl}/exchange?token=${TOKEN}`,
-  })
+async function startProxy(t, origin, sessionOverride) {
+  const session =
+    sessionOverride ??
+    createCookieSession({
+      origin,
+      authenticatedUrl: (baseUrl) => `${baseUrl}/exchange?token=${TOKEN}`,
+    })
   const server = createServer(createProxyHandler({ origin, session }))
   await listen(server, '127.0.0.1')
   t.after(() => closeQuietly(server))
@@ -933,6 +937,41 @@ test('answers 503 when the cookie exchange fails and keeps the listener up', {
   assert.equal(recovered.status, 200)
   assert.equal(recovered.body.toString('utf8'), 'protected')
   assert.equal(state.exchangeCount, 2)
+})
+
+test('answers 503 when the resolver reports a compatibility failure', {
+  timeout: TEST_TIMEOUT_MS,
+}, async (t) => {
+  const { origin, state } = await startOrigin(t, (request, response) => {
+    response.writeHead(200, { 'content-type': 'text/plain' })
+    response.end('protected')
+  })
+  const session = createCookieSession({
+    origin,
+    authenticatedUrl: async () => {
+      await Promise.resolve()
+      throw new CompatibilityError('webserver/entry-url', 'did not provide a non-empty entry URL')
+    },
+  })
+  const proxy = await startProxy(t, origin, session)
+  const requests = [
+    { path: '/first' },
+    {
+      method: 'POST',
+      path: '/upload',
+      headers: { 'content-type': 'text/plain', 'content-length': '4' },
+      body: 'data',
+    },
+  ]
+
+  for (const options of requests) {
+    const failed = await requestProxy(proxy.port, options)
+    assert.equal(failed.status, 503)
+    assert.match(failed.body.toString('utf8'), /owner cookie/)
+    assert.ok(!failed.body.toString('utf8').includes(TOKEN))
+    assert.ok(!failed.body.toString('utf8').includes('/exchange'))
+  }
+  assert.equal(state.requests.length, 0)
 })
 
 test('answers 502 when the origin is unreachable', { timeout: TEST_TIMEOUT_MS }, async (t) => {
