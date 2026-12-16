@@ -32,6 +32,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/dsh-prefix-floor" "@deepseek-ai/dsh@$DSH_VERSION" --no-audit --no-fund
           echo "DSH_PREFIX=$RUNNER_TEMP/dsh-prefix-floor" >> "$GITHUB_ENV"
       - run: npm test
+      - name: Install pnpm for the bundle install
+        run: npm install --global pnpm@12.16.1 --no-audit --no-fund
       - name: Boot a disposable Host and prove the listener paths
         id: smoke
         run: node user-scripts/host-smoke.mjs --mode smoke --dsh-prefix "$DSH_PREFIX" --work-dir "$RUNNER_TEMP/dsh-portal-floor"
@@ -66,6 +68,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/dsh-prefix" "@deepseek-ai/dsh@$DSH_VERSION" --no-audit --no-fund
           echo "DSH_PREFIX=$RUNNER_TEMP/dsh-prefix" >> "$GITHUB_ENV"
       - run: npm test
+      - name: Install pnpm for the bundle install
+        run: npm install --global pnpm@12.16.1 --no-audit --no-fund
       - name: Boot a disposable Host and prove the listener paths
         id: smoke
         run: node user-scripts/host-smoke.mjs --mode smoke --dsh-prefix "$DSH_PREFIX" --work-dir "$RUNNER_TEMP/dsh-portal-supported"
@@ -102,6 +106,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/dsh-prefix-probe" "@deepseek-ai/dsh@$DSH_VERSION" --no-audit --no-fund
           echo "DSH_PREFIX=$RUNNER_TEMP/dsh-prefix-probe" >> "$GITHUB_ENV"
       - run: npm test
+      - name: Install pnpm for the bundle install
+        run: npm install --global pnpm@12.16.1 --no-audit --no-fund
       - name: Boot a disposable Host and prove the listener paths
         id: smoke
         if: env.DSH_VERSION != 'none'

@@ -10,9 +10,9 @@ The plugin also shows listener status in the existing GUI under Settings, Portal
 
 ## Usage
 
-Install the bundle with `dsh plugin --profile desktop add @lucasholik/dsh-portal`, then add a listener from Settings, Portal listeners, where the page can edit the listener configuration through the Host's configuration editor. You can also configure listeners by overriding the inserted `dsh-portal` row by id in the profile's `cordis.patch.yml`. The install needs pnpm, because DSH forwards `dsh plugin add` to pnpm. The plugin manager shows the installed bundle and its detail page. The override replaces the whole `config`, so restate every listener you need. The first public release was `0.3.0`; `0.4.0` is prepared for the owner to cut after the Phase 6 pull request merges.
+Install the bundle with `dsh plugin --profile desktop add @lucasholik/dsh-portal`, then add a listener from Settings, Portal listeners, where the page can edit the listener configuration through the Host's configuration editor. You can also configure listeners by overriding the inserted `dsh-portal` row by id in the profile's `cordis.patch.yml`. The install needs pnpm, because DSH forwards `dsh plugin add` to pnpm. The plugin manager shows the installed bundle and its detail page. The override replaces the whole `config`, so restate every listener you need. The first public release was `0.3.0`; the next release is `0.4.0`, cut by the owner from `main`.
 
-Each listener binds one concrete IPv4 or IPv6 address on a port, with an optional `tls` object holding `certFile` and `keyFile`. Keep a loopback listener behind `tailscale serve`, or bind a tailnet or LAN address directly. The manual `insert:` row in the profile patch remains available for development and does not appear in the plugin manager.
+Each listener binds one concrete IPv4 or IPv6 address on a port, with an optional `tls` object holding `certFile` and `keyFile`. Keep a loopback listener behind `tailscale serve`, or bind a tailnet or LAN address directly. The manual `insert:` row in the profile patch remains available for development, does not appear in the plugin manager, and cannot be saved through the edit form because the Host's configuration editor refuses to edit an inserted row; change its `config` by hand.
 
 ## Limitations
 

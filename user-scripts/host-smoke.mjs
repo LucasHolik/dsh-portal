@@ -8,8 +8,9 @@
  *           the listener port, boot a Host, prove the retry, release the port,
  *           prove the listening state, read the token-free status route and
  *           request the GUI through the listener, then read the configuration
- *           route, prove field-error rejection and make and reverse a safe
- *           listener edit on the disposable profile.
+ *           route and prove field-error rejection; for a bundle install it
+ *           also makes and reverses a safe listener edit on the disposable
+ *           profile, while the insert fallback skips only that reversible edit.
  *   e2e     boot a disposable Host and run `test/e2e.test.mjs` against it with a
  *           job-local launch token in the environment.
  *   latest  print the newest published 0.2.x `@deepseek-ai/dsh` from the npm
@@ -131,6 +132,18 @@ const OUTPUT_LIMIT = 200_000
  * defaults; tests pass short values so a failure path stays fast.
  *
  * @typedef {object} PollOptions
+ * @property {number} [timeoutMs] How long a save or restore may take to be confirmed.
+ * @property {number} [statusTimeoutMs] How long the status route may take to report `listening`.
+ * @property {number} [pollMs] How long to wait between polls.
+ */
+
+/**
+ * Options for the configuration check. Existing callers pass only the poll
+ * bounds; the smoke run adds the install shape so a manual insert row does not
+ * claim an edit the Host refuses.
+ *
+ * @typedef {object} ConfigurationOptions
+ * @property {'bundle' | 'insert'} [install] Shape the smoke installed the plugin in.
  * @property {number} [timeoutMs] How long a save or restore may take to be confirmed.
  * @property {number} [statusTimeoutMs] How long the status route may take to report `listening`.
  * @property {number} [pollMs] How long to wait between polls.
@@ -1571,26 +1584,62 @@ export async function checkFieldRejection(
 }
 
 /**
+ * Whether the smoke may safely exercise the reversible listener edit for an
+ * install shape. A manual insert row is refused by the Host's configuration
+ * editor (E-066), so only the bundle install proves the edit.
+ *
+ * @param {'bundle' | 'insert'} install
+ * @returns {boolean}
+ */
+export function supportsListenerEdit(install) {
+  return install === 'bundle'
+}
+
+/**
+ * Build the token-free final smoke summary. The edit field reports success
+ * only when the bundle install made the reversible edit; the insert fallback
+ * reports the skipped edit and never claims success.
+ *
+ * @param {string} dsh
+ * @param {'bundle' | 'insert'} install
+ * @returns {string}
+ */
+export function smokeSummary(dsh, install) {
+  const edit = supportsListenerEdit(install) ? 'ok' : 'skipped-insert'
+  return `dsh-portal smoke: dsh=${dsh} install=${install} retry=ok status=ok proxy=ok config=ok edit=${edit}`
+}
+
+/**
  * Exercise the configuration route on the disposable Host: read and validate
- * the payload, prove an invalid candidate is rejected without a save, make a
- * safe reversible listener edit, confirm the restart, and restore the original
- * listeners. Only statuses and fixed messages are reported.
+ * the payload, prove an invalid candidate is rejected without a save and, for
+ * a bundle install, make a safe reversible listener edit, confirm the restart,
+ * and restore the original listeners. An insert install skips only the
+ * reversible save and restore because the Host refuses to edit an inserted row.
+ * Only statuses and fixed messages are reported.
  *
  * @param {HostState} state
  * @param {string} cookie
- * @param {PollOptions} [options]
+ * @param {ConfigurationOptions} [options]
  */
 export async function checkConfiguration(state, cookie, options = {}) {
+  const { install = 'bundle', ...pollOptions } = options
   const baseline = await readConfiguration(state, cookie)
   if (baseline.length === 0) {
     throw fail('the smoke configuration has no listener to edit')
   }
 
-  await checkFieldRejection(state, cookie, baseline, options)
+  await checkFieldRejection(state, cookie, baseline, pollOptions)
+
+  if (!supportsListenerEdit(install)) {
+    console.log(
+      `dsh-portal smoke: install=${install}: the Host refuses to edit an inserted row, so the reversible listener save and restore are skipped`,
+    )
+    return
+  }
 
   const { candidate, restore } = reversibleListeners(baseline)
-  const saved = await saveListeners(state, cookie, baseline, candidate, options)
-  const restored = await saveListeners(state, cookie, saved, restore, options)
+  const saved = await saveListeners(state, cookie, baseline, candidate, pollOptions)
+  const restored = await saveListeners(state, cookie, saved, restore, pollOptions)
   if (!isDeepStrictEqual(restored, baseline)) {
     throw fail('the smoke listener configuration was not restored exactly')
   }
@@ -1624,11 +1673,9 @@ async function runSmoke(state, repo, options) {
   await releaseHeldPort(state)
   await waitForState(state, cookie, 'listening', LISTEN_TIMEOUT_MS)
   await checkProxy(held.port)
-  await checkConfiguration(state, cookie)
+  await checkConfiguration(state, cookie, { install })
 
-  console.log(
-    `dsh-portal smoke: dsh=${state.version} install=${install} retry=ok status=ok proxy=ok config=ok edit=ok`,
-  )
+  console.log(smokeSummary(state.version, install))
 }
 
 /**

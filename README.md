@@ -6,7 +6,7 @@ dsh-portal serves the DeepSeek Harness Web GUI that is already running on the ho
 
 ## Status
 
-The current published release is `0.3.0`. The next release is `0.4.0`, cut by the owner from `main` after the Phase 6 pull request merges; it adds listener editing, the configuration route and the composer presence indicator. The declared DSH range is `>=0.2.2-rc.5 <0.4.0`, tested on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`.
+The current published release is `0.3.0`. The next release is `0.4.0`, cut by the owner from `main`; it adds listener editing, the configuration route and the composer presence indicator. The declared DSH range is `>=0.2.2-rc.5 <0.4.0`, tested on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`.
 
 ## Features
 
@@ -141,6 +141,8 @@ The bundle inserts one row with id `dsh-portal` (the package name is scoped, but
 
 A by-id patch replaces the whole `config` of the row, never merging fields, so restate every listener you need whenever you edit the override. On Windows the same file is `%DSH_HOME%\profiles\<profile>\cordis.patch.yml`.
 
+A manual `insert:` row, the development install shape, is not editable through the Host's configuration editor. The Host refuses to edit a row added by that patch, so a save from the page is refused as overridden and the row must be changed by hand. Install the bundle to edit listeners from the page.
+
 ### Restricting clients by source address
 
 Each listener has its own optional `allow` array. Every entry is an IPv4 or IPv6 literal, or a CIDR in one of those families. A literal such as `100.101.102.103` allows one device; a CIDR such as `100.64.0.0/10` allows the tailnet range. Omitting `allow` allows every address. An empty array, a hostname, an IPv6 zone suffix or a prefix outside the family's range is a configuration error, so a listener cannot be left silently open by a typo.
@@ -176,7 +178,7 @@ Read [docs/SECURITY.md](docs/SECURITY.md) before exposing a listener. It covers 
 
 ## Compatibility
 
-The declared range is `engines.dsh: >=0.2.2-rc.5 <0.4.0`. Three jobs keep the matrix honest: the blocking `floor` job installs the declared floor `0.2.2-rc.5`, the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, and a separate non-blocking `probe` job tracks the newest published release above the range and records its outcome without gating pull requests. `0.2.3-alpha.4` is in range and is checked manually on disposable Hosts; it has no blocking job. The probe keeps a future contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-021](docs/decisions.md#d-021-how-should-the-plugin-support-dsh-023-and-03x)). The Phase 6 checks for configuration GET, validation, a reversible save and restart, the listener route and the indicator are recorded in [docs/plan.md](docs/plan.md).
+The declared range is `engines.dsh: >=0.2.2-rc.5 <0.4.0`. Three jobs keep the matrix honest: the blocking `floor` job installs the declared floor `0.2.2-rc.5`, the blocking `supported` job installs the newest published DSH that satisfies that range and must pass the default suite and the disposable-Host smoke test, and a separate non-blocking `probe` job tracks the newest published release above the range and records its outcome without gating pull requests. `0.2.3-alpha.4` is in range and is checked manually on disposable Hosts; it has no blocking job. The probe keeps a future contract break visible instead of hiding it, and it makes no support claim for the probed release ([D-021](docs/decisions.md#d-021-how-should-the-plugin-support-dsh-023-and-03x)). The Compatibility jobs install pnpm so the plugin installs as a bundle and the smoke exercises the listener editing checks; without pnpm the helper falls back to the manual insert row and reports `edit=skipped-insert`. The Phase 6 checks for configuration GET, validation, a reversible save and restart, the listener route and the indicator are recorded in [docs/completed_plan.md](docs/completed_plan.md).
 
 | DSH version     | Status                                              | Evidence                                                                                                                                                                                                                             |
 | --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -206,7 +208,7 @@ There is no build step (D-001). `user-scripts/build.sh` stays a placeholder, and
 
 ## Versioning and releases
 
-The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch. The first public release was `0.3.0`. The next release is `0.4.0`, cut by the owner from `main` after the Phase 6 pull request merges.
+The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch. The first public release was `0.3.0`. The next release is `0.4.0`, cut by the owner from `main`.
 
 The package follows semver with reduced promises while it remains `0.x`. A patch release fixes a bug, a documentation error or a packaging mistake without changing the configuration shape, the listener behaviour or the declared DSH range. A minor release may change behaviour or the configuration shape. A major release is reserved for a stable plugin interface and DSH contract. `engines.dsh` moves with the code, not with the package version, and a release that changes the range is at least a minor release.
 
@@ -223,6 +225,7 @@ On Windows use `user-scripts\release.bat 0.4.0`. A single leading `v` is accepte
 ## Current limitations
 
 - The plugin manager card belongs to the bundle install; a manual `insert:` row has no card (D-005).
+- The Settings edit form writes only rows the bundle declares. The Host's configuration editor refuses a manual `insert:` row as overridden, so change that row's `config` in the profile patch by hand.
 - `engines.dsh` is a narrow tested range. The activation probe and entry-URL resolver give a named error when a service is missing or changed, but they cannot repair a changed contract; a future DSH release outside the range, or a change to the `settings.section` slot, needs a new decision and matrix (E-041 and E-042).
 - A listener that cannot bind retries indefinitely at up to 30 s intervals, so a permanently held port or a missing address stays `retrying`; the page shows that state and the last error while the logs remain the fallback (E-001 and E-002).
 - The page reports listener state only. It cannot tell a healthy loopback listener with no `tailscale serve` front from a reachable one, and it cannot report a Host origin that changed while the plugin is active (E-003 and E-014).

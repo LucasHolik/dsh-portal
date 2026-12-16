@@ -26,6 +26,8 @@ import {
   safeLines,
   satisfiesDshRange,
   saveListeners,
+  smokeSummary,
+  supportsListenerEdit,
   waitForConfig,
 } from '../user-scripts/host-smoke.mjs'
 
@@ -1012,5 +1014,123 @@ test('checks the configuration end to end against a stateful stub origin without
     stub.requests.filter((request) => request.path === STATUS_PATH).length,
     3,
     'the status route was not checked after each rejected or saved change',
+  )
+})
+
+test('skips the reversible listener edit for an insert install without sending a save', async (t) => {
+  const baseline = [{ address: '127.0.0.1', port: 4310 }]
+  const fields = { 'listeners[0].port': 'listeners[0].port must be an integer between 1 and 65535' }
+  let current = structuredClone(baseline)
+  const savedBodies = []
+  const stub = await startStubOrigin(t, (request) => {
+    if (request.path === STATUS_PATH) return listeningReply(current)
+    if (request.method === 'POST') {
+      const body = JSON.parse(request.body)
+      if (typeof body.listeners?.[0]?.port !== 'number' || body.listeners[0].port <= 0) {
+        return {
+          status: 400,
+          json: {
+            error: { code: 'invalid-config', message: fields['listeners[0].port'], fields },
+          },
+        }
+      }
+      savedBodies.push(body)
+      current = body.listeners
+      return { status: 200, json: { saved: true, listeners: current } }
+    }
+    return { status: 200, json: { listeners: current, canEdit: true } }
+  })
+
+  const printed = await capturePrinted(async () => {
+    await checkConfiguration(stubState(stub.origin), COOKIE, {
+      install: 'insert',
+      timeoutMs: 1_000,
+      statusTimeoutMs: 1_000,
+      pollMs: 5,
+    })
+  })
+
+  assert.ok(!printed.includes(TOKEN), 'the insert configuration check printed the launch token')
+  assert.ok(!printed.includes(COOKIE), 'the insert configuration check printed the cookie pair')
+  assert.ok(!printed.includes(COOKIE_SECRET), 'the insert configuration check printed the cookie')
+  assert.match(printed, /install=insert/)
+  assert.match(printed, /refuses to edit an inserted row/)
+  assert.match(printed, /reversible listener save and restore are skipped/)
+
+  assert.equal(stub.requests[0].method, 'GET')
+  assert.equal(stub.requests[0].path, CONFIG_PATH)
+  assert.ok(
+    stub.requests.every((request) => request.headers.cookie === COOKIE),
+    'the insert configuration check did not send the owner cookie',
+  )
+
+  const posts = stub.requests
+    .filter((request) => request.method === 'POST')
+    .map((request) => JSON.parse(request.body))
+  assert.equal(posts.length, 1, 'the insert install sent a listener save')
+  assert.deepEqual(posts[0], {
+    listeners: [{ address: '127.0.0.1', port: 0 }],
+    base: baseline,
+  })
+  assert.deepEqual(savedBodies, [], 'the insert install sent a save payload')
+  assert.deepEqual(current, baseline, 'the insert install changed the configuration')
+  assert.deepEqual(
+    stub.requests.map((request) => `${request.method} ${request.path}`),
+    [`GET ${CONFIG_PATH}`, `POST ${CONFIG_PATH}`, `GET ${CONFIG_PATH}`, `GET ${STATUS_PATH}`],
+  )
+})
+
+test('still saves and restores listeners for an explicit bundle install', async (t) => {
+  const baseline = [{ address: '127.0.0.1', port: 4310 }]
+  const candidate = [{ address: '127.0.0.1', port: 4310, allow: ['127.0.0.1'] }]
+  const fields = { 'listeners[0].port': 'listeners[0].port must be an integer between 1 and 65535' }
+  let current = structuredClone(baseline)
+  const savedStates = []
+  const stub = await startStubOrigin(t, (request) => {
+    if (request.path === STATUS_PATH) return listeningReply(current)
+    if (request.method === 'POST') {
+      const body = JSON.parse(request.body)
+      if (typeof body.listeners?.[0]?.port !== 'number' || body.listeners[0].port <= 0) {
+        return {
+          status: 400,
+          json: {
+            error: { code: 'invalid-config', message: fields['listeners[0].port'], fields },
+          },
+        }
+      }
+      current = body.listeners
+      savedStates.push(current)
+      return { status: 200, json: { saved: true, listeners: current } }
+    }
+    return { status: 200, json: { listeners: current, canEdit: true } }
+  })
+
+  await checkConfiguration(stubState(stub.origin), COOKIE, {
+    install: 'bundle',
+    timeoutMs: 1_000,
+    statusTimeoutMs: 1_000,
+    pollMs: 5,
+  })
+
+  const posts = stub.requests
+    .filter((request) => request.method === 'POST')
+    .map((request) => JSON.parse(request.body))
+  assert.equal(posts.length, 3, 'expected the invalid, edit and restore saves')
+  assert.deepEqual(posts[1], { listeners: candidate, base: baseline })
+  assert.deepEqual(posts[2], { listeners: baseline, base: candidate })
+  assert.deepEqual(savedStates, [candidate, baseline])
+  assert.deepEqual(current, baseline, 'the original listeners were not restored exactly')
+})
+
+test('reports edit=ok only for a bundle install and the skipped edit for insert', () => {
+  assert.equal(supportsListenerEdit('bundle'), true)
+  assert.equal(supportsListenerEdit('insert'), false)
+  assert.equal(
+    smokeSummary('0.3.0-rc.2', 'bundle'),
+    'dsh-portal smoke: dsh=0.3.0-rc.2 install=bundle retry=ok status=ok proxy=ok config=ok edit=ok',
+  )
+  assert.equal(
+    smokeSummary('0.3.0-rc.2', 'insert'),
+    'dsh-portal smoke: dsh=0.3.0-rc.2 install=insert retry=ok status=ok proxy=ok config=ok edit=skipped-insert',
   )
 })

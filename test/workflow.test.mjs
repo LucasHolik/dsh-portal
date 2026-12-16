@@ -622,6 +622,85 @@ test('skips the probe install and Host smoke when no out-of-range release exists
   }
 })
 
+test('installs a pinned pnpm before the smoke helper in every Compatibility job', () => {
+  const compat = workflowLines(COMPAT_WORKFLOW)
+  assert.deepEqual(jobNames(compat).sort(), ['floor', 'probe', 'supported'])
+
+  const versions = new Set()
+  for (const job of jobNames(compat)) {
+    const steps = workflowSteps(COMPAT_WORKFLOW, job)
+    const helperStep = steps.find((step) => step.join('\n').includes(`${HELPER_PATH} --mode smoke`))
+    assert.ok(helperStep, `the ${job} job does not run the smoke helper`)
+    const helperIndex = steps.indexOf(helperStep)
+
+    const pnpmIndex = steps.findIndex((step) =>
+      stepValues([step], 'run').some((command) => command.startsWith('npm install --global pnpm@')),
+    )
+    assert.notEqual(pnpmIndex, -1, `the ${job} job does not install pnpm`)
+    assert.ok(pnpmIndex < helperIndex, `the ${job} job installs pnpm after the smoke helper`)
+
+    const pnpmStep = steps[pnpmIndex]
+    assert.deepEqual(
+      stepValues([pnpmStep], 'uses'),
+      [],
+      `the ${job} job installs pnpm with an action`,
+    )
+    assert.ok(
+      !stepKeys(pnpmStep).includes('if'),
+      `the ${job} job makes the pnpm install conditional`,
+    )
+    const command = stepValues([pnpmStep], 'run').find((candidate) =>
+      candidate.startsWith('npm install --global pnpm@'),
+    )
+    const pinned = /^npm install --global pnpm@(\d+\.\d+\.\d+) --no-audit --no-fund$/.exec(
+      command ?? '',
+    )
+    assert.ok(pinned, `the ${job} job does not pin an exact pnpm version`)
+    versions.add(pinned[1])
+  }
+  assert.equal(versions.size, 1, 'the Compatibility jobs install different pnpm versions')
+
+  // The added plain run step keeps the action restrictions, blocking split,
+  // probe no-release gating and token-free workflow intact.
+  for (const job of jobNames(compat)) {
+    const steps = workflowSteps(COMPAT_WORKFLOW, job)
+    const actions = stepValues(steps, 'uses')
+    assert.deepEqual(
+      actions.map((action) => action.replace(/@v\d+$/, '')),
+      ['actions/checkout', 'actions/setup-node'],
+      `the ${job} job uses an action beyond checkout and setup-node`,
+    )
+    assert.match(actions[0], /^actions\/checkout@v\d+$/)
+    assert.match(actions[1], /^actions\/setup-node@v\d+$/)
+    assert.equal(
+      valueFor(entriesAt(jobBlock(job, compat), 4), 'continue-on-error'),
+      job === 'probe' ? 'true' : undefined,
+      `the ${job} job changes its blocking status`,
+    )
+  }
+
+  const probeHelper = workflowSteps(COMPAT_WORKFLOW, 'probe').find((step) =>
+    step.join('\n').includes(`${HELPER_PATH} --mode smoke`),
+  )
+  assert.ok(probeHelper, 'the probe does not run the smoke helper')
+  assert.ok(
+    probeHelper.includes("if: env.DSH_VERSION != 'none'"),
+    'the probe smoke is no longer gated on an out-of-range release',
+  )
+
+  const source = workflowText(COMPAT_WORKFLOW)
+  assert.doesNotMatch(source, /\bsecrets\b/i, 'the compatibility workflow references secrets')
+  assert.doesNotMatch(source, /DSH_PORTAL_E2E_TOKEN|DSH_PORTAL_E2E_ORIGIN/)
+  for (const line of source.split('\n')) {
+    if (!/GITHUB_STEP_SUMMARY|echo\b/.test(line)) continue
+    assert.doesNotMatch(
+      line,
+      /\btoken\b/i,
+      'a compatibility summary or echo line mentions the token',
+    )
+  }
+})
+
 test('boots a disposable Host with the permitted actions in every job', () => {
   for (const [name, expectedJobs] of [
     [COMPAT_WORKFLOW, ['floor', 'supported', 'probe']],
