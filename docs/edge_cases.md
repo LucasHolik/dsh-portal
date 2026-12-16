@@ -1,6 +1,6 @@
 # Edge cases
 
-Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved. Phase 6 is implemented on `phase-6-listener-editing` and awaits the owner's visual check and merge: it adds listener editing, the configuration route and the composer presence indicator. The Phase 6 entries below record the handled tests and the disposable-Host evidence from Part 4.
+Statuses: `handled` (with the test that covers it), `not handled`, `needs decision` (with the decision ID). Phase 5 is complete: the plugin supports DSH 0.2.2-rc.5 through 0.3.x, retry, self-proxy rejection, the compatibility probe, the source-address allowlist and the read-only status page are approved. Phase 6 is complete and merged in pull request #8; it adds listener editing, the configuration route and the composer presence indicator. The follow-up installs pinned pnpm in the Compatibility smoke jobs and reports the no-pnpm insert fallback honestly. The Phase 6 entries below record the handled tests and the disposable-Host evidence from Part 4.
 
 ## Listener
 
@@ -286,7 +286,7 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Expected behaviour**: the smoke still installs the plugin and proves the Host paths, and reports which install shape it used.
 
-**Status**: handled by the helper's documented insert-row fallback. The compat run reports `install=insert` and still proves retry, status and proxy; the bundle install path was proved locally with the desktop CLI. The README now states that `dsh plugin add` forwards to pnpm and that pnpm must be installed for a bundle install, and `docs/RELEASING.md` repeats the requirement for the release check.
+**Status**: handled. The Compatibility workflow installs pinned `pnpm@12.16.1` in the floor, supported and probe jobs before the smoke helper, so the plugin installs as a bundle and the smoke still requires the reversible edit. The fallback remains for environments without pnpm; on an insert install the helper still checks the configuration read and invalid candidate, skips the reversible save and restore, prints a token-free note, and reports `edit=skipped-insert`, never `edit=ok`. Covered by `installs a pinned pnpm before the smoke helper in every Compatibility job` in `test/workflow.test.mjs`, and by `skips the reversible listener edit for an insert install without sending a save`, `still saves and restores listeners for an explicit bundle install` and `reports edit=ok only for a bundle install and the skipped edit for insert` in `test/host-smoke.test.mjs` (Phase 6 follow-up, Part 5). The README and `docs/RELEASING.md` still state that `dsh plugin add` forwards to pnpm and that pnpm is required for a bundle install.
 
 ### E-039. The e2e workflow cannot be dispatched before it is on the default branch
 
@@ -441,6 +441,14 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 **Expected behaviour**: fields stack, the action row wraps, long values wrap without horizontal scrolling, labels and errors stay associated, and focus remains visible. The layout is checked in the owner's browser.
 
 **Status**: partly handled by `styles the listener editor with host theme tokens and never calls native confirm` in `test/client.test.mjs` (Phase 6, Part 3), which checks the narrow-width field stacking, wrapping and action-row rules. Part 4's source review checked host theme tokens, narrow-width stacking, wrapping and accessible wiring. The rendered 390 px layout in light and dark themes needs a browser and remains unverified for the owner's visual check.
+
+### E-066. The row comes from a manual insert item
+
+**Situation**: the plugin was loaded with a manual `insert:` row in the profile's `cordis.patch.yml` (the development install shape) rather than installed as a bundle. The Host's configuration editor refuses to edit a row added by that insert path and answers HTTP 409 with the overridden result.
+
+**Expected behaviour**: the page must not bypass the Host or write the profile patch itself. A save from the edit form is refused with the overridden result, the form keeps the draft and offers the reload next step, and the documentation says to change that row's `config` in the profile patch by hand. The smoke helper must not claim that an insert row was edited.
+
+**Status**: handled by the existing `maps an override, a vanished entry and an activation failure to safe errors` in `test/config-route.test.mjs` and `gives distinct copy and next steps for override, conflict and activation failures` in `test/client.test.mjs` (Phase 6, Part 1 and Part 3), and by `skips the reversible listener edit for an insert install without sending a save` and `reports edit=ok only for a bundle install and the skipped edit for insert` in `test/host-smoke.test.mjs` (Phase 6 follow-up, Part 5). The README, detail page and security guide state that the edit form covers bundle installs only and that a manual insert row is changed in the profile patch.
 
 ## Chat presence indicator
 

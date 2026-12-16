@@ -2,9 +2,31 @@
 
 ## Open
 
-None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below.
+None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix.
 
 ## Closed
+
+### D-029. How should the Compatibility workflow prove listener editing when pnpm is absent?
+
+**Question**: should the Compatibility workflow keep using the no-pnpm insert fallback, install pnpm so the plugin uses the bundle path, or drop the edit checks when the fallback is used?
+
+**Context**: pull request #8 merged Phase 6, then the `Compatibility` workflow on `main` failed in both blocking jobs. The GitHub runner has no pnpm, so `dsh plugin add` fell back to the manual `insert:` row. The Host's `configEditor` refuses to edit a row contributed by that insert path and returns the overridden result, so the extended smoke's reversible save failed with HTTP 409. The listener-edit checks had passed locally, where the checkout installs as a bundle because pnpm is present. A manual `insert:` row is a development install shape, and the Host refuses to edit it on the tested releases.
+
+**Options**:
+
+- A. Install a pinned pnpm in every Compatibility job that runs the smoke, so the plugin installs as a bundle and the edit checks run in the blocking jobs. Keep the insert fallback for environments without pnpm, but have it skip only the reversible save and restore and report `edit=skipped-insert`; document the manual insert-row limit.
+- B. Skip the edit checks whenever the install falls back to insert and leave CI without pnpm. The workflow stays green, but the blocking compatibility gate never proves the new editing feature.
+- C. Remove the insert fallback entirely. CI needs pnpm, but a developer without pnpm loses the fallback proof of the other smoke paths.
+
+**Recommendation**: A. It makes the blocking gate prove the shipped install shaped path and the edit checks, keeps the fallback honest elsewhere, and costs one tool step without adding a package dependency.
+
+**Choice**: A. Install a pinned pnpm in the floor, supported and probe jobs before the smoke; keep the insert fallback and skip only the reversible edit there with `edit=skipped-insert`; document that manual insert rows cannot be edited through the Settings form.
+
+**Reason**: The blocking jobs must prove the path users take, and the insert row is refused by the Host's editor on every tested release. Installing pnpm exercises the bundle install without changing the plugin's runtime or package dependencies.
+
+**Decided by**: the user, 2026-12-16, by instructing the overseer to carry out the recommendation.
+
+**Status**: decided; implemented in the Phase 6 follow-up, Part 5.
 
 ### D-023. Should the Portal listeners page edit listener configuration, and through what write path and scope?
 
@@ -140,7 +162,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; Phase 6 is implemented on `phase-6-listener-editing` and `0.4.0` is prepared in the README, architecture, security guide and release checklist. No agent cuts, tags, merges or publishes. The owner cuts and publishes `0.4.0` from `main` after the phase pull request merges.
+**Status**: decided; Phase 6 merged in pull request #8 on 2026-12-15 and `0.4.0` is prepared in the README, architecture, security guide and release checklist. A follow-up pull request fixes the Compatibility workflow's pnpm install and retires the phase. No agent cuts, tags, merges or publishes. The owner cuts and publishes `0.4.0` from `main` after the follow-up merges.
 
 ### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
 

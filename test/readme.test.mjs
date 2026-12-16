@@ -495,9 +495,7 @@ test('documents 0.4.0 as the next release while the published tarball example st
     'the README no longer records the first public release',
   )
   assert.ok(
-    prose.includes(
-      'The next release is `0.4.0`, cut by the owner from `main` after the Phase 6 pull request merges',
-    ),
+    prose.includes('The next release is `0.4.0`, cut by the owner from `main`'),
     'the README does not record 0.4.0 as the next release',
   )
   assert.ok(

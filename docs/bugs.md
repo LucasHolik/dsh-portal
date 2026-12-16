@@ -6,6 +6,18 @@ None.
 
 ## Fixed
 
+### B-010. The merged Phase 6 failed the Compatibility workflow because the smoke edit check ran on the insert fallback
+
+**Description**: pull request #8 merged Phase 6. The `Compatibility` workflow on `main` (run 49589916133) then failed in both blocking jobs, `Floor DSH` and `Supported DSH`. The GitHub runner had no pnpm, so `dsh plugin add` fell back to the manual insert row. The extended smoke then attempted its reversible listener edit, and the Host's configuration editor refused to edit a row added by that insert path with HTTP 409, `overridden`. The edit check had passed locally because the checkout installs as a bundle where pnpm is present.
+
+**Steps to reproduce**: on `main` at `177e248`, run the `Compatibility` workflow; or remove pnpm from `PATH` and run the smoke helper against an installed disposable Host. The bundle install fails with `spawn pnpm ENOENT`, the helper falls back to the insert row, and the save is rejected with `the listener save was rejected (HTTP 409, overridden)`.
+
+**Severity**: high (blocked the release gate and left `main` red after the phase merged; no data loss)
+
+**Location**: `.github/workflows/compat.yml`; `user-scripts/host-smoke.mjs`, the `runSmoke` and `checkConfiguration` edit path
+
+**Status**: fixed in the Phase 6 follow-up, Part 5. The `floor`, `supported` and `probe` jobs install pinned `pnpm@12.16.1` before the smoke, so the plugin installs as a bundle and the smoke requires the reversible edit. The helper keeps the no-pnpm fallback but skips only the reversible save and restore for an insert install, prints a token-free note, and reports `edit=skipped-insert`, never `edit=ok`; the manual insert-row limit is documented. Regression tests: `installs a pinned pnpm before the smoke helper in every Compatibility job` in `test/workflow.test.mjs`; `skips the reversible listener edit for an insert install without sending a save`, `still saves and restores listeners for an explicit bundle install` and `reports edit=ok only for a bundle install and the skipped edit for insert` in `test/host-smoke.test.mjs`.
+
 ### B-008. The release commit failed CI because the package test pinned the version
 
 **Description**: `test/package.test.mjs` asserted that `package.json` version is exactly `0.1.0`. `user-scripts/release.mjs` ran the gates before `npm version`, then committed only `package.json` and `package-lock.json`. The release commit therefore carried a version that the merged test rejected, so `npm test` was red on the release commit locally and in CI even though every gate passed before the bump.

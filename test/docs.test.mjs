@@ -271,12 +271,12 @@ test('the security guide describes the configuration route boundary and its limi
   }
 })
 
-test('the detail page records the prepared 0.4.0 release and the higher-layer override behaviour', () => {
+test('the detail page records the next 0.4.0 release and the higher-layer override behaviour', () => {
   const prose = flat(detail)
 
   for (const phrase of [
     'The first public release was `0.3.0`',
-    '`0.4.0` is prepared for the owner to cut after the Phase 6 pull request merges',
+    'the next release is `0.4.0`, cut by the owner from `main`',
     'A higher-layer override or a concurrent edit is refused with its own result',
     'on DSH 0.3.0-rc.2 a home-patch override may be updated in that home patch, while the older releases reject the override',
   ]) {
