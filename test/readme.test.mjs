@@ -424,9 +424,17 @@ test('documents listener editing, the configuration route boundary and the indic
     'The configuration route sits on the same owner-authenticated `/api` bridge as the rest of the GUI',
     'a client that can reach a listener already holds owner-level access',
     'the plugin adds no second authentication layer',
-    'a compact, non-interactive indicator',
+    'a compact indicator beneath the chat composer',
+    'Collapsed, it shows only a status light and a bold label',
     'loading, active, partly active, unavailable, not configured, status unavailable and restarting',
-    'never opens Settings and never changes anything',
+    'Click the line, or focus it and press Enter or Space, to reveal the listener count',
+    "each listener's address, port and state",
+    'When no reading has succeeded yet, or while the portal is restarting, the details say they are not available yet',
+    'a failed refresh keeps the last good reading visible and says it is stale',
+    'Expanding the line makes no request of its own',
+    'reads the same shared snapshot',
+    'never opens Settings or navigates anywhere',
+    'never changes the configuration',
   ]) {
     assert.ok(prose.includes(phrase), `the README no longer documents: ${phrase}`)
   }

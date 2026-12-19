@@ -2,9 +2,31 @@
 
 ## Open
 
-None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix.
+None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix. The Phase 7 presentation choice was given directly by the owner on 2026-12-19 and is closed as D-031 below.
 
 ## Closed
+
+### D-031. What should the composer status line show, and what should clicking it reveal?
+
+**Question**: should the indicator beneath the chat composer keep its always-visible detail text, and if clicking the line reveals more, what should it show?
+
+**Context**: D-026 chose a compact, non-interactive indicator with a short label and always-visible detail containing listener counts and a pointer to Settings. The owner asked on 2026-12-19 for the line to show only the status light and its state label, with a click revealing how many listeners there are and which addresses they use. The shared status snapshot already contains each listener's address, port and state, so the details can be local presentation without another request, a route or a Host change. D-026's evidence also records that no documented client API opens Settings.
+
+**Options**:
+
+- A. Keep the status light, the existing bold state label and every existing state and tone, but remove the always-visible detail, counts, pointer and title. Make the line an accessible disclosure: activating it with a pointer, Enter or Space toggles a local details region containing the listener count, each endpoint and its state. It still never opens Settings or navigates.
+- B. Keep the text-only indicator and show the listener addresses only in its tooltip. This loses keyboard and touch access to the information and retains an always-visible hover hint.
+- C. Make the line a link to Settings. No documented client API opens Settings, so this would require DOM access or a new extension.
+
+**Recommendation**: A. It gives the owner the requested clean line, exposes the count and addresses to clients that use a pointer, keyboard or touch, and reuses the existing snapshot without inventing navigation.
+
+**Choice**: A. The collapsed line shows only the status light and its existing bold state label. Activating the line with a pointer, Enter or Space toggles a details region with the listener count, each listener's address and port, and its state. No reading, loading or restarting is described as a zero count or a current list; a stale reading stays labelled as last-good. Expanding makes no request, opens no Settings page and changes no configuration.
+
+**Reason**: The owner asked for a quieter line and an explicit way to inspect listeners. The existing shared status snapshot already holds the requested facts, so the change stays in the client and avoids a second transport or undocumented navigation.
+
+**Decided by**: the user, 2026-12-19, by direct request.
+
+**Status**: decided; implemented in Phase 7, Part 1 and approved by the independent reviewer. D-026's states, status store, shared polling and no-navigation rule still stand; its always-visible detail text and non-interactive presentation are superseded.
 
 ### D-030. Which GitHub security features and main-branch protections should the repository use?
 
@@ -141,6 +163,8 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 **Decided by**: the user, 2026-12-15.
 
 **Status**: decided; implemented in Phase 6 Parts 2 and 4. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store. Part 4 found the client module in the served boot graph and its served output containing the `conversation.composer.dock` and `settings.section` registrations on all three releases, with the served conversation module declaring the slot; the rendered appearance was not checked because no browser control was available and remains for the owner's visual check.
+
+**Superseded for presentation and interactivity by**: D-031 (2026-12-19). The existing states, shared status store, polling and no-navigation rule still stand; the always-visible detail text and non-interactive presentation do not.
 
 ### D-027. Should the declared DSH compatibility range change for these features?
 

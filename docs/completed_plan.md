@@ -195,3 +195,16 @@ Verification outcome:
 - Release evidence: `package.json` is still `0.3.0` and no `v0.4.0` tag or publish exists. Pull request #9 from `phase-6-followup` is open for the owner; no agent merges, tags or publishes.
 
 Carried forward: the owner merges the follow-up pull request, checks that `CI` and `Compatibility` are green on `main`, performs the visual check of the Settings form and composer indicator in light and dark themes at 390 px, then cuts and publishes `0.4.0` with `user-scripts/release.sh 0.4.0` followed by `npm publish --access public` as described in `docs/RELEASING.md`. After the registry verification succeeds, the README should record `0.4.0` as the current release and move the packed tarball example to `0.4.0`, as was done for `0.3.0`. The manual `insert:` row remains a development install: it has no plugin manager card and its `config` must be changed in the profile patch by hand. E-003, E-014, E-017 and E-019 remain not handled; E-035, E-036 and E-040 remain operational notes; E-065 remains recorded. Supporting the DSH 0.4 line still needs a new decision and matrix.
+
+## Phase 7: Composer status line
+
+Built on `phase-7-composer-status-line` in one reviewed part, at the owner's request of 2026-12-19. The indicator beneath the chat composer now shows only its status light and existing bold state label when collapsed. Its semantic button toggles a local details region with the listener count, each listener's address and port (bracketing IPv6) and its state. It makes no request of its own, never opens Settings and changes no configuration. The details honestly distinguish loading or unavailable from zero listeners and restarting, and a failed refresh keeps the last-good list only under the stale wording. D-031 records the presentation change and supersedes D-026's always-visible detail and non-interactive presentation; the existing states, shared status store, polling and no-navigation rule still stand. E-062 to E-064 are updated for the new presentation, and E-067 records keyboard auto-repeat as an unhandled low-impact edge case discovered by the reviewer.
+
+Key decision:
+
+- D-031: the collapsed line shows only the status light and existing state label. A pointer click or Enter or Space toggles a details region with the listener count, endpoints and states; it makes no request, opens no Settings page and changes no configuration. No reading is presented as zero or as current while loading, unavailable or restarting, and a stale last-good snapshot keeps its stale wording.
+
+Verification outcome:
+
+- Default suite after Part 1: `npm test` runs 363 tests, 362 pass, 0 fail and 1 opt-in end-to-end skip, on macOS arm64 (Darwin 27.2.0) with Node v26.12.1. `npm run lint` is clean over 54 files, `npm run format:check` over 53 files, `npm run typecheck` is the D-001 placeholder, and `git diff --check` is clean.
+- The fresh reviewer approved the part after reading the diff and re-running the gates. The rendered appearance was not checked in a browser in this session and remains for the owner's visual check in light and dark themes.

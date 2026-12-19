@@ -69,24 +69,17 @@ window.__ModuleLoader__.load({
       footer:
         "Listener changes are saved to the profile's configuration and restart the Portal; without a configuration editor, edit cordis.patch.yml and reload the Host.",
       indicatorLoading: 'Portal checking status',
-      indicatorLoadingDetail: 'Reading listener status.',
       indicatorActive: 'Portal active',
       indicatorPartlyActive: 'Portal partly active',
       indicatorUnavailable: 'Portal unavailable',
       indicatorNotConfigured: 'Portal not configured',
       indicatorStatusUnavailable: 'Portal status unavailable',
       indicatorRestarting: 'Portal restarting',
-      indicatorRestartingDetail: 'Waiting for the Portal to report again.',
+      indicatorListenerSingular: 'listener',
+      indicatorListenerPlural: 'listeners',
+      indicatorDetailsLabel: 'Listener details',
+      indicatorDetailsUnavailable: 'Listener details are not available yet.',
       indicatorNotConfiguredDetail: 'No listeners configured.',
-      indicatorRouteAbsentDetail: 'The status route is absent.',
-      indicatorReadFailedDetail: 'The status route could not be read.',
-      indicatorSettingsPointer: 'See Settings, Portal listeners.',
-      indicatorCountListening: 'listening',
-      indicatorCountStarting: 'starting',
-      indicatorCountRetrying: 'retrying',
-      indicatorCountFailed: 'failed',
-      indicatorCountClosed: 'closed',
-      indicatorCountUnknown: 'unknown',
       editListeners: 'Edit listeners',
       editorTitle: 'Listener configuration',
       editorLoading: 'Loading listener configuration...',
@@ -177,26 +170,6 @@ window.__ModuleLoader__.load({
       retrying: 'stateRetrying',
       failed: 'stateFailed',
       closed: 'stateClosed',
-    }
-
-    /** Indicator count labels in display order. */
-    const INDICATOR_COUNT_ORDER = [
-      'listening',
-      'starting',
-      'retrying',
-      'failed',
-      'closed',
-      'unknown',
-    ]
-
-    /** Map a supervisor state to its indicator count dictionary key. */
-    const INDICATOR_COUNT_KEYS = {
-      listening: 'indicatorCountListening',
-      starting: 'indicatorCountStarting',
-      retrying: 'indicatorCountRetrying',
-      failed: 'indicatorCountFailed',
-      closed: 'indicatorCountClosed',
-      unknown: 'indicatorCountUnknown',
     }
 
     /**
@@ -721,10 +694,30 @@ window.__ModuleLoader__.load({
         align-items: center;
         gap: 4px 8px;
         min-width: 0;
-        padding: 2px 0;
+        padding: 0;
         color: var(--dsw-alias-label-secondary);
         font-size: 12px;
         line-height: 18px;
+      }
+      .dsh-portal-indicator-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex: 1 1 100%;
+        min-width: 0;
+        margin: 0;
+        padding: 2px 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .dsh-portal-indicator-toggle:focus-visible {
+        outline: 2px solid var(--dsw-alias-state-business-primary);
+        outline-offset: 2px;
       }
       .dsh-portal-indicator-dot {
         width: 8px;
@@ -750,15 +743,42 @@ window.__ModuleLoader__.load({
         font-weight: 500;
         overflow-wrap: anywhere;
       }
-      .dsh-portal-indicator-detail {
+      .dsh-portal-indicator-details {
+        display: flex;
+        flex-basis: 100%;
+        flex-direction: column;
+        gap: 2px;
         min-width: 0;
         color: var(--dsw-alias-label-tertiary);
         overflow-wrap: anywhere;
       }
-      @media (max-width: 480px) {
-        .dsh-portal-indicator-detail {
-          display: none;
-        }
+      .dsh-portal-indicator-count {
+        margin: 0;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .dsh-portal-indicator-stale,
+      .dsh-portal-indicator-message {
+        margin: 0;
+      }
+      .dsh-portal-indicator-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .dsh-portal-indicator-listener {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        min-width: 0;
+      }
+      .dsh-portal-indicator-target {
+        color: var(--dsw-alias-label-secondary);
+      }
+      .dsh-portal-indicator-listener-state {
+        color: var(--dsw-alias-label-tertiary);
       }
     `
 
@@ -3169,7 +3189,6 @@ window.__ModuleLoader__.load({
      * @property {'loading' | 'active' | 'partly-active' | 'unavailable' | 'not-configured' | 'status-unavailable' | 'restarting'} state
      * @property {'neutral' | 'success' | 'warn' | 'error'} tone
      * @property {string} label
-     * @property {string} detail
      */
 
     /**
@@ -3185,55 +3204,18 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Summarise listener states as translated counts, for example
-     * `1 listening, 1 retrying.`.
-     *
-     * @param {Record<string, unknown>[]} listeners
-     * @param {(key: string) => string} t
-     * @returns {string}
-     */
-    function countStates(listeners, t) {
-      /** @type {Map<string, number>} */
-      const counts = new Map()
-      for (const listener of listeners) {
-        const raw = listenerState(listener)
-        const state = Object.hasOwn(INDICATOR_COUNT_KEYS, raw) ? raw : 'unknown'
-        counts.set(state, (counts.get(state) ?? 0) + 1)
-      }
-      /** @type {string[]} */
-      const parts = []
-      for (const state of INDICATOR_COUNT_ORDER) {
-        const count = counts.get(state)
-        if (count !== undefined) parts.push(`${count} ${t(INDICATOR_COUNT_KEYS[state])}`)
-      }
-      return `${parts.join(', ')}.`
-    }
-
-    /**
-     * Derive the indicator's state, colour tone and copy from the shared view.
+     * Derive the indicator's state, colour tone and label from the shared view.
      *
      * @param {PortalView} view
      * @param {(key: string) => string} t
      * @returns {PortalIndicatorView}
      */
     function describeIndicator(view, t) {
-      const pointer = t('indicatorSettingsPointer')
-
-      /**
-       * @param {string} base
-       * @param {boolean} [stale]
-       * @returns {string}
-       */
-      function detail(base, stale = false) {
-        return stale ? `${base} ${t('stale')} ${pointer}` : `${base} ${pointer}`
-      }
-
       if (view.restarting) {
         return {
           state: 'restarting',
           tone: 'warn',
           label: t('indicatorRestarting'),
-          detail: detail(t('indicatorRestartingDetail')),
         }
       }
       if (view.status === 'loading') {
@@ -3241,7 +3223,6 @@ window.__ModuleLoader__.load({
           state: 'loading',
           tone: 'neutral',
           label: t('indicatorLoading'),
-          detail: detail(t('indicatorLoadingDetail')),
         }
       }
       if (view.status === 'ready') {
@@ -3250,19 +3231,16 @@ window.__ModuleLoader__.load({
             state: 'not-configured',
             tone: 'neutral',
             label: t('indicatorNotConfigured'),
-            detail: detail(t('indicatorNotConfiguredDetail'), view.stale),
           }
         }
         const states = view.listeners.map(listenerState)
         const listening = states.filter((state) => state === 'listening').length
         const failing = states.filter((state) => state === 'retrying' || state === 'failed').length
-        const summary = detail(countStates(view.listeners, t), view.stale)
         if (listening === 0) {
           return {
             state: 'unavailable',
             tone: 'error',
             label: t('indicatorUnavailable'),
-            detail: summary,
           }
         }
         if (failing > 0) {
@@ -3270,40 +3248,201 @@ window.__ModuleLoader__.load({
             state: 'partly-active',
             tone: 'warn',
             label: t('indicatorPartlyActive'),
-            detail: summary,
           }
         }
         return {
           state: 'active',
           tone: 'success',
           label: t('indicatorActive'),
-          detail: summary,
         }
       }
       return {
         state: 'status-unavailable',
         tone: 'error',
         label: t('indicatorStatusUnavailable'),
-        detail: detail(
-          t(view.reason === 'missing' ? 'indicatorRouteAbsentDetail' : 'indicatorReadFailedDetail'),
-        ),
       }
     }
 
     /**
-     * The compact, non-interactive presence indicator below the composer. It
-     * reads only the shared store: no documented client API opens Settings, so
-     * it neither links there nor reads the Settings DOM. Its root is checked for
-     * rendering so a hidden session does not keep polling.
+     * Describe the listener details shown when the indicator is expanded. Only
+     * a successful, non-restarting reading counts as current; a last-good
+     * snapshot stays visible with its stale wording, while loading, failures
+     * before a first reading and a restart have no listener details yet.
+     *
+     * @param {PortalView} view
+     * @returns {{ kind: 'unavailable' } | { kind: 'ready', listeners: Record<string, unknown>[], stale: boolean, updatedAt: number | null }}
+     */
+    function describeIndicatorDetails(view) {
+      if (view.restarting || view.status !== 'ready') return { kind: 'unavailable' }
+      return {
+        kind: 'ready',
+        listeners: view.listeners,
+        stale: view.stale,
+        updatedAt: view.updatedAt,
+      }
+    }
+
+    /**
+     * Render the expanded indicator's listener count, endpoints and states.
+     *
+     * @param {ReturnType<typeof describeIndicatorDetails>} details
+     * @param {(key: string) => string} t
+     * @returns {unknown[]}
+     */
+    function renderIndicatorDetails(details, t) {
+      if (details.kind === 'unavailable') {
+        return [
+          React.createElement(
+            'p',
+            { key: 'unavailable', className: 'dsh-portal-indicator-message' },
+            t('indicatorDetailsUnavailable'),
+          ),
+        ]
+      }
+
+      const count = details.listeners.length
+      /** @type {unknown[]} */
+      const children = [
+        React.createElement(
+          'p',
+          { key: 'count', className: 'dsh-portal-indicator-count' },
+          `${count} ${t(count === 1 ? 'indicatorListenerSingular' : 'indicatorListenerPlural')}`,
+        ),
+      ]
+      if (details.stale && details.updatedAt !== null) {
+        children.push(
+          React.createElement(
+            'p',
+            { key: 'stale', className: 'dsh-portal-indicator-stale' },
+            `${t('stale')} ${t('lastGood')} ${formatTime(details.updatedAt)}.`,
+          ),
+        )
+      }
+      if (count === 0) {
+        children.push(
+          React.createElement(
+            'p',
+            { key: 'empty', className: 'dsh-portal-indicator-message' },
+            t('indicatorNotConfiguredDetail'),
+          ),
+        )
+      } else {
+        children.push(
+          React.createElement(
+            'ul',
+            { key: 'list', className: 'dsh-portal-indicator-list' },
+            details.listeners.map((listener, index) => {
+              const state = listenerState(listener)
+              const source = isPlainObject(listener) ? listener : {}
+              const target = {
+                address: typeof source.address === 'string' ? source.address : '',
+                port: typeof source.port === 'number' ? source.port : 0,
+              }
+              return React.createElement(
+                'li',
+                {
+                  key: `${target.address}:${target.port}:${index}`,
+                  className: 'dsh-portal-indicator-listener',
+                },
+                React.createElement(
+                  'span',
+                  { className: 'dsh-portal-indicator-target' },
+                  formatTarget(target),
+                ),
+                React.createElement(
+                  'span',
+                  { className: 'dsh-portal-indicator-listener-state' },
+                  t(STATE_KEYS[state] ?? 'stateUnknown'),
+                ),
+              )
+            }),
+          ),
+        )
+      }
+      return children
+    }
+
+    /** Give each mounted indicator its own details region id. */
+    let nextIndicatorId = 0
+
+    /**
+     * The compact presence indicator below the composer. Its toggle reads only
+     * the shared store: no documented client API opens Settings, so it neither
+     * links there nor reads the Settings DOM. Its root is checked for rendering
+     * so a hidden session does not keep polling. Expanding it is local state
+     * only, so it makes no request and changes no configuration.
      *
      * @param {{ t?: unknown }} [props]
      */
     function PortalIndicator(props) {
       const t = translator(props?.t)
       const rootRef = React.useRef(null)
+      const detailsIdRef = React.useRef(null)
+      if (detailsIdRef.current === null) {
+        detailsIdRef.current = `dsh-portal-indicator-details-${nextIndicatorId}`
+        nextIndicatorId += 1
+      }
+      const detailsId = detailsIdRef.current
+      const [open, setOpen] = React.useState(false)
       const view = useStatusStore(rootRef)
       const indicator = describeIndicator(view, t)
-      const accessibleLabel = `${indicator.label}. ${indicator.detail}`
+      const details = describeIndicatorDetails(view)
+
+      function toggle() {
+        setOpen((value) => !value)
+      }
+
+      /**
+       * Toggle from the keyboard and suppress the button's native click so an
+       * Enter or Space press does not change the state twice.
+       *
+       * @param {{ key?: unknown, preventDefault?: () => void }} event
+       */
+      function onKeyDown(event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        if (typeof event.preventDefault === 'function') event.preventDefault()
+        toggle()
+      }
+
+      /** @type {unknown[]} */
+      const children = [
+        React.createElement('style', { key: 'style' }, INDICATOR_STYLE),
+        React.createElement(
+          'button',
+          {
+            key: 'toggle',
+            type: 'button',
+            className: 'dsh-portal-indicator-toggle',
+            'aria-label': indicator.label,
+            'aria-expanded': open ? 'true' : 'false',
+            'aria-controls': detailsId,
+            onClick: toggle,
+            onKeyDown,
+          },
+          React.createElement('span', {
+            className: 'dsh-portal-indicator-dot',
+            'data-state': indicator.state,
+            'data-tone': indicator.tone,
+            'aria-hidden': true,
+          }),
+          React.createElement('span', { className: 'dsh-portal-indicator-label' }, indicator.label),
+        ),
+      ]
+      if (open) {
+        children.push(
+          React.createElement(
+            'div',
+            {
+              key: 'details',
+              id: detailsId,
+              className: 'dsh-portal-indicator-details',
+              role: 'region',
+              'aria-label': t('indicatorDetailsLabel'),
+            },
+            renderIndicatorDetails(details, t),
+          ),
+        )
+      }
 
       return React.createElement(
         'div',
@@ -3312,18 +3451,9 @@ window.__ModuleLoader__.load({
           className: 'dsh-portal-indicator',
           role: 'status',
           'data-state': indicator.state,
-          'aria-label': accessibleLabel,
-          title: accessibleLabel,
+          'aria-label': indicator.label,
         },
-        React.createElement('style', null, INDICATOR_STYLE),
-        React.createElement('span', {
-          className: 'dsh-portal-indicator-dot',
-          'data-state': indicator.state,
-          'data-tone': indicator.tone,
-          'aria-hidden': true,
-        }),
-        React.createElement('span', { className: 'dsh-portal-indicator-label' }, indicator.label),
-        React.createElement('span', { className: 'dsh-portal-indicator-detail' }, indicator.detail),
+        children,
       )
     }
 

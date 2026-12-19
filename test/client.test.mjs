@@ -811,25 +811,90 @@ function createScriptedFetch(initial = {}) {
 }
 
 /**
- * Check the indicator's derived state, label, detail, accessible label and
- * colour tone.
+ * Check the indicator's state, label and colour tone, and that it is collapsed
+ * or expanded as expected.
  *
  * @param {unknown} tree
- * @param {{ state: string, tone: string, label: string, detail: string }} expected
+ * @param {{ state: string, tone: string, label: string, expanded?: boolean, detailsLabel?: string }} expected
  */
 function assertIndicator(tree, expected) {
   const root = find(tree, hasClass('dsh-portal-indicator'))
   assert.ok(root, 'the indicator should render')
   assert.equal(root.props.role, 'status')
   assert.equal(root.props['data-state'], expected.state)
-  assert.equal(root.props['aria-label'], `${expected.label}. ${expected.detail}`)
-  assert.equal(root.props.title, `${expected.label}. ${expected.detail}`)
+  assert.equal(root.props['aria-label'], expected.label)
+  assert.equal(root.props.title, undefined)
   assert.equal(textOf(find(tree, hasClass('dsh-portal-indicator-label'))), expected.label)
-  assert.equal(textOf(find(tree, hasClass('dsh-portal-indicator-detail'))), expected.detail)
+  assert.equal(find(tree, hasClass('dsh-portal-indicator-detail')), null)
+  const toggle = find(tree, hasClass('dsh-portal-indicator-toggle'))
+  assert.ok(toggle, 'the indicator should render a toggle control')
+  assert.equal(toggle.type, 'button')
+  assert.equal(toggle.props.type, 'button')
+  assert.equal(toggle.props['aria-label'], expected.label)
+  assert.equal(toggle.props['aria-expanded'], expected.expanded === true ? 'true' : 'false')
+  assert.equal(typeof toggle.props['aria-controls'], 'string')
+  assert.ok(toggle.props['aria-controls'].length > 0)
+  assert.equal(typeof toggle.props.onClick, 'function')
+  assert.equal(typeof toggle.props.onKeyDown, 'function')
+  assert.equal(textOf(toggle), expected.label)
   const dot = find(tree, hasClass('dsh-portal-indicator-dot'))
   assert.ok(dot, 'the indicator should render a dot')
+  assert.ok(find(toggle, hasClass('dsh-portal-indicator-dot')), 'the dot should be in the toggle')
   assert.equal(dot.props['data-state'], expected.state)
   assert.equal(dot.props['data-tone'], expected.tone)
+  assert.equal(dot.props['aria-hidden'], true)
+  const details = find(tree, hasClass('dsh-portal-indicator-details'))
+  if (expected.expanded === true) {
+    assert.ok(details, 'the expanded indicator should render its details region')
+    assert.equal(details.type, 'div')
+    assert.equal(details.props.id, toggle.props['aria-controls'])
+    assert.equal(details.props.role, 'region')
+    assert.equal(details.props['aria-label'], expected.detailsLabel ?? 'Listener details')
+  } else {
+    assert.equal(details, null, 'the collapsed indicator should not render its details region')
+  }
+}
+
+/**
+ * Find the indicator's toggle control in the current tree.
+ *
+ * @param {unknown} tree
+ * @returns {any}
+ */
+function indicatorToggle(tree) {
+  const toggle = find(tree, hasClass('dsh-portal-indicator-toggle'))
+  assert.ok(toggle, 'the indicator should render a toggle control')
+  return toggle
+}
+
+/**
+ * Activate the indicator's toggle like a pointer click, then let React render.
+ *
+ * @param {{ renderer: { tree: unknown } }} harness
+ */
+async function clickIndicator(harness) {
+  indicatorToggle(harness.renderer.tree).props.onClick()
+  await flush()
+}
+
+/**
+ * Activate the indicator's toggle with a key press, reporting whether the
+ * default was suppressed. A native button activates on Enter and Space.
+ *
+ * @param {{ renderer: { tree: unknown } }} harness
+ * @param {string} key
+ * @returns {Promise<boolean>}
+ */
+async function pressIndicatorKey(harness, key) {
+  let prevented = false
+  indicatorToggle(harness.renderer.tree).props.onKeyDown({
+    key,
+    preventDefault() {
+      prevented = true
+    },
+  })
+  await flush()
+  return prevented
 }
 
 test('registers the @lucasholik/dsh-portal module and its section and locale, and disposes them cleanly', async () => {
@@ -894,15 +959,25 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
     'stateClosed',
     'stateUnknown',
     'indicatorLoading',
-    'indicatorLoadingDetail',
     'indicatorActive',
     'indicatorPartlyActive',
     'indicatorUnavailable',
     'indicatorNotConfigured',
     'indicatorStatusUnavailable',
     'indicatorRestarting',
-    'indicatorRestartingDetail',
+    'indicatorListenerSingular',
+    'indicatorListenerPlural',
+    'indicatorDetailsLabel',
+    'indicatorDetailsUnavailable',
     'indicatorNotConfiguredDetail',
+  ]) {
+    assert.equal(typeof copy[key], 'string', `the en dictionary is missing "${key}"`)
+    assert.ok(copy[key].length > 0, `the en dictionary entry "${key}" is empty`)
+    assert.ok(!copy[key].includes('\u2014'), `the en dictionary entry "${key}" has an em dash`)
+  }
+  for (const key of [
+    'indicatorLoadingDetail',
+    'indicatorRestartingDetail',
     'indicatorRouteAbsentDetail',
     'indicatorReadFailedDetail',
     'indicatorSettingsPointer',
@@ -913,10 +988,13 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
     'indicatorCountClosed',
     'indicatorCountUnknown',
   ]) {
-    assert.equal(typeof copy[key], 'string', `the en dictionary is missing "${key}"`)
-    assert.ok(copy[key].length > 0, `the en dictionary entry "${key}" is empty`)
-    assert.ok(!copy[key].includes('\u2014'), `the en dictionary entry "${key}" has an em dash`)
+    assert.equal(Object.hasOwn(copy, key), false, `the obsolete key "${key}" should be removed`)
   }
+  assert.equal(copy.indicatorListenerSingular, 'listener')
+  assert.equal(copy.indicatorListenerPlural, 'listeners')
+  assert.equal(copy.indicatorDetailsLabel, 'Listener details')
+  assert.equal(copy.indicatorDetailsUnavailable, 'Listener details are not available yet.')
+  assert.equal(copy.indicatorNotConfiguredDetail, 'No listeners configured.')
 
   assert.equal(copy.tab, 'Portal listeners')
   assert.equal(
@@ -1420,7 +1498,6 @@ test('registers the indicator in the composer dock with no props and disposes it
       state: 'not-configured',
       tone: 'neutral',
       label: 'Portal not configured',
-      detail: 'No listeners configured. See Settings, Portal listeners.',
     })
 
     harness.fake.slotDisposers[1]()
@@ -1499,7 +1576,6 @@ test('shares one interval and one in-flight read between the settings page and t
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
 
     assert.equal(harness.renderer.unmountComponent(harness.indicator.component), true)
@@ -1567,14 +1643,14 @@ test('skips a tick only while every subscriber root is unrendered, and resumes w
   }
 })
 
-test('maps each shared status view to the indicator label, detail and colour tone', async () => {
+test('maps each shared status view to the indicator label and colour tone', async () => {
   const listening = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
   const retrying = { address: '127.0.0.1', port: 3089, state: 'retrying' }
   const failed = { address: '127.0.0.1', port: 3090, state: 'failed' }
 
   /**
    * @param {{ fetch: (url: unknown, init: any) => Promise<unknown> }} options
-   * @param {{ state: string, tone: string, label: string, detail: string }} expected
+   * @param {{ state: string, tone: string, label: string }} expected
    */
   async function expectIndicatorState(options, expected) {
     const harness = await mountIndicator(options)
@@ -1600,7 +1676,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'loading',
       tone: 'neutral',
       label: 'Portal checking status',
-      detail: 'Reading listener status. See Settings, Portal listeners.',
     },
   )
 
@@ -1610,7 +1685,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     },
   )
 
@@ -1620,7 +1694,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'partly-active',
       tone: 'warn',
       label: 'Portal partly active',
-      detail: '1 listening, 1 retrying. See Settings, Portal listeners.',
     },
   )
 
@@ -1630,7 +1703,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'unavailable',
       tone: 'error',
       label: 'Portal unavailable',
-      detail: '1 retrying, 1 failed. See Settings, Portal listeners.',
     },
   )
 
@@ -1640,7 +1712,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'not-configured',
       tone: 'neutral',
       label: 'Portal not configured',
-      detail: 'No listeners configured. See Settings, Portal listeners.',
     },
   )
 
@@ -1650,7 +1721,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'status-unavailable',
       tone: 'error',
       label: 'Portal status unavailable',
-      detail: 'The status route is absent. See Settings, Portal listeners.',
     },
   )
 
@@ -1664,7 +1734,6 @@ test('maps each shared status view to the indicator label, detail and colour ton
       state: 'status-unavailable',
       tone: 'error',
       label: 'Portal status unavailable',
-      detail: 'The status route could not be read. See Settings, Portal listeners.',
     },
   )
 })
@@ -1685,7 +1754,6 @@ test('shows the local save-triggered restarting state until the status route rep
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
 
     harness.plugin.statusStore.markRestarting()
@@ -1694,7 +1762,6 @@ test('shows the local save-triggered restarting state until the status route rep
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     mode = 'missing'
@@ -1704,7 +1771,6 @@ test('shows the local save-triggered restarting state until the status route rep
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     mode = 'ok'
@@ -1714,7 +1780,6 @@ test('shows the local save-triggered restarting state until the status route rep
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
   } finally {
     harness.restore()
@@ -1739,7 +1804,6 @@ test('keeps the restarting state when a read was already in flight', async () =>
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
 
     harness.timers.intervals[0].callback()
@@ -1752,7 +1816,6 @@ test('keeps the restarting state when a read was already in flight', async () =>
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     gate.resolve(jsonResponse({ listeners: [listener] }))
@@ -1761,7 +1824,6 @@ test('keeps the restarting state when a read was already in flight', async () =>
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     harness.timers.intervals[0].callback()
@@ -1770,14 +1832,13 @@ test('keeps the restarting state when a read was already in flight', async () =>
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
   } finally {
     harness.restore()
   }
 })
 
-test('renders the indicator through the injected translator', async () => {
+test('renders the indicator toggle and its details through the injected translator', async () => {
   const t = (key) => `translated:${key}`
   const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
   const harness = await mountIndicator({
@@ -1790,14 +1851,346 @@ test('renders the indicator through the injected translator', async () => {
       state: 'active',
       tone: 'success',
       label: 'translated:indicatorActive',
-      detail: '1 translated:indicatorCountListening. translated:indicatorSettingsPointer',
     })
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'translated:indicatorActive',
+      expanded: true,
+      detailsLabel: 'translated:indicatorDetailsLabel',
+    })
+    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(details)
+    assert.equal(
+      textOf(find(details, hasClass('dsh-portal-indicator-count'))),
+      '1 translated:indicatorListenerSingular',
+    )
+    assert.ok(textOf(details).includes('translated:stateListening'))
   } finally {
     harness.restore()
   }
 })
 
-test('renders the indicator as non-interactive status text without touching the Settings DOM', async () => {
+test('reveals one listener with its singular count and bracketed IPv6 endpoint on click', async () => {
+  const listener = { address: '::1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(harness.calls.length, 1)
+
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(details)
+    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '1 listener')
+    const rows = findAll(details, (element) => element.type === 'li')
+    assert.equal(rows.length, 1)
+    assert.ok(textOf(rows[0]).includes('[::1]:3088'))
+    assert.ok(textOf(rows[0]).includes('Listening'))
+    assert.equal(harness.calls.length, 1, 'expanding the line should make no request')
+    assert.ok(
+      harness.calls.every((call) => call.url === '/api/dsh-portal/status'),
+      'expanding the line should not read or write the configuration route',
+    )
+
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(harness.calls.length, 1)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('reveals the plural listener count and every IPv4 and IPv6 endpoint and state', async () => {
+  const listeners = [
+    { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null },
+    { address: 'fd00::1', port: 3443, state: 'retrying' },
+    { address: '100.64.0.7', port: 5000, state: 'failed' },
+  ]
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners }),
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'partly-active',
+      tone: 'warn',
+      label: 'Portal partly active',
+    })
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'partly-active',
+      tone: 'warn',
+      label: 'Portal partly active',
+      expanded: true,
+    })
+    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(details)
+    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '3 listeners')
+    const rows = findAll(details, (element) => element.type === 'li')
+    assert.equal(rows.length, 3)
+    assert.ok(textOf(rows[0]).includes('127.0.0.1:3088'))
+    assert.ok(textOf(rows[0]).includes('Listening'))
+    assert.ok(textOf(rows[1]).includes('[fd00::1]:3443'))
+    assert.ok(textOf(rows[1]).includes('Retrying'))
+    assert.ok(textOf(rows[2]).includes('100.64.0.7:5000'))
+    assert.ok(textOf(rows[2]).includes('Failed'))
+  } finally {
+    harness.restore()
+  }
+})
+
+test('reports zero listeners after a successful empty reading when expanded', async () => {
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [] }),
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'not-configured',
+      tone: 'neutral',
+      label: 'Portal not configured',
+    })
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'not-configured',
+      tone: 'neutral',
+      label: 'Portal not configured',
+      expanded: true,
+    })
+    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(details)
+    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '0 listeners')
+    assert.ok(textOf(details).includes('No listeners configured.'))
+    assert.equal(findAll(details, (element) => element.type === 'li').length, 0)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('says listener details are not available yet while the first reading is loading', async () => {
+  const gate = createGate()
+  const harness = await mountIndicator({
+    fetch: (_url, init) => {
+      init.signal.addEventListener('abort', () => gate.reject(new Error('aborted')), { once: true })
+      return gate.promise
+    },
+  })
+  try {
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'loading',
+      tone: 'neutral',
+      label: 'Portal checking status',
+    })
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'loading',
+      tone: 'neutral',
+      label: 'Portal checking status',
+      expanded: true,
+    })
+    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(details)
+    assert.equal(textOf(details), 'Listener details are not available yet.')
+    assert.equal(textOf(details).includes('0 listeners'), false)
+    assert.equal(findAll(details, (element) => element.type === 'li').length, 0)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('says listener details are not available yet when the first reading fails or is missing', async () => {
+  for (const fetch of [
+    async () => notFoundResponse(),
+    async () => {
+      throw new TypeError('network is down')
+    },
+  ]) {
+    const harness = await mountIndicator({ fetch })
+    try {
+      await flush()
+      assertIndicator(harness.renderer.tree, {
+        state: 'status-unavailable',
+        tone: 'error',
+        label: 'Portal status unavailable',
+      })
+      await clickIndicator(harness)
+      assertIndicator(harness.renderer.tree, {
+        state: 'status-unavailable',
+        tone: 'error',
+        label: 'Portal status unavailable',
+        expanded: true,
+      })
+      const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+      assert.ok(details)
+      assert.equal(textOf(details), 'Listener details are not available yet.')
+      assert.equal(textOf(details).includes('0 listeners'), false)
+    } finally {
+      harness.restore()
+    }
+  }
+})
+
+test('keeps the last-good listener details with the stale wording after a failed refresh', async () => {
+  await withFixedNow(FIXED_NOW, async () => {
+    const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+    let failing = false
+    const harness = await mountIndicator({
+      fetch: async () => {
+        if (failing) throw new TypeError('network is down')
+        return jsonResponse({ listeners: [listener] })
+      },
+    })
+    try {
+      await flush()
+      failing = true
+      harness.timers.intervals[0].callback()
+      await flush()
+      assert.equal(harness.plugin.statusStore.view().stale, true)
+      assertIndicator(harness.renderer.tree, {
+        state: 'active',
+        tone: 'success',
+        label: 'Portal active',
+      })
+      await clickIndicator(harness)
+      assertIndicator(harness.renderer.tree, {
+        state: 'active',
+        tone: 'success',
+        label: 'Portal active',
+        expanded: true,
+      })
+      const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+      assert.ok(details)
+      const text = textOf(details)
+      assert.ok(text.includes(expectedStaleLine(FIXED_NOW)))
+      assert.ok(text.includes('1 listener'))
+      assert.ok(text.includes('127.0.0.1:3088'))
+      assert.ok(text.includes('Listening'))
+    } finally {
+      harness.restore()
+    }
+  })
+})
+
+test('does not present old listeners as current while restarting', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    await clickIndicator(harness)
+    assert.ok(
+      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))).includes(
+        '127.0.0.1:3088',
+      ),
+    )
+
+    harness.plugin.statusStore.markRestarting()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+      expanded: true,
+    })
+    let details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.equal(textOf(details), 'Listener details are not available yet.')
+    assert.equal(textOf(details).includes('127.0.0.1:3088'), false)
+    assert.equal(textOf(details).includes('1 listener'), false)
+
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'restarting',
+      tone: 'warn',
+      label: 'Portal restarting',
+    })
+    await clickIndicator(harness)
+    details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.equal(textOf(details), 'Listener details are not available yet.')
+
+    harness.timers.intervals[0].callback()
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
+    assert.ok(textOf(details).includes('1 listener'))
+    assert.ok(textOf(details).includes('127.0.0.1:3088'))
+  } finally {
+    harness.restore()
+  }
+})
+
+test('toggles the indicator from the keyboard with Enter and Space', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    assert.equal(await pressIndicatorKey(harness, 'a'), false)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+
+    assert.equal(await pressIndicatorKey(harness, 'Enter'), true)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    assert.ok(
+      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))).includes(
+        '127.0.0.1:3088',
+      ),
+    )
+
+    assert.equal(await pressIndicatorKey(harness, 'Enter'), true)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+
+    assert.equal(await pressIndicatorKey(harness, ' '), true)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    assert.equal(harness.calls.length, 1, 'keyboard toggling should make no request')
+  } finally {
+    harness.restore()
+  }
+})
+
+test('renders the indicator as an accessible toggle without touching the Settings DOM or navigation APIs', async () => {
   const harness = await mountIndicator()
   try {
     await flush()
@@ -1807,14 +2200,17 @@ test('renders the indicator as non-interactive status text without touching the 
     assert.equal(root.props.role, 'status')
     assert.equal(root.props.onClick, undefined)
     assert.equal(root.props.tabIndex, undefined)
+    const toggle = indicatorToggle(tree)
+    assert.equal(toggle.type, 'button')
+    assert.equal(toggle.props['aria-expanded'], 'false')
+    assert.equal(toggle.props['aria-label'], 'Portal not configured')
+    assert.equal(typeof toggle.props['aria-controls'], 'string')
     assert.equal(
-      find(tree, (element) => element.type === 'button' || element.type === 'a'),
-      null,
+      textOf(find(toggle, hasClass('dsh-portal-indicator-label'))),
+      'Portal not configured',
     )
-    assert.equal(
-      find(tree, (element) => typeof element.props.onClick === 'function'),
-      null,
-    )
+    assert.equal(find(tree, hasClass('dsh-portal-indicator-details')), null)
+    assert.equal(findAll(tree, (element) => element.type === 'a').length, 0)
   } finally {
     harness.restore()
   }
@@ -1822,9 +2218,13 @@ test('renders the indicator as non-interactive status text without touching the 
   assert.doesNotMatch(source, /document\.querySelector/)
   assert.doesNotMatch(source, /settings\.(?:launcher|notice|open)/)
   assert.doesNotMatch(source, /selectPanel/)
+  assert.doesNotMatch(source, /openSettings/)
+  assert.doesNotMatch(source, /window\.open/)
+  assert.doesNotMatch(source, /location\./)
+  assert.doesNotMatch(source, /history\./)
 })
 
-test('maps every indicator tone to a host theme token and hides detail on narrow screens', () => {
+test('maps every indicator tone to a host theme token and styles the toggle and details with theme tokens', () => {
   const tones = {
     neutral: '--dsw-alias-label-tertiary',
     success: '--dsw-alias-state-success-primary',
@@ -1839,8 +2239,13 @@ test('maps every indicator tone to a host theme token and hides detail on narrow
   }
   assert.match(
     source,
-    /@media \(max-width: 480px\) \{\s*\.dsh-portal-indicator-detail \{\s*display: none;/,
+    /\.dsh-portal-indicator-toggle:focus-visible\s*\{[^}]*--dsw-alias-state-business-primary/,
   )
+  assert.match(source, /\.dsh-portal-indicator-toggle\s*\{[^}]*flex: 1 1 100%/)
+  assert.match(source, /\.dsh-portal-indicator-details\s*\{[^}]*--dsw-alias-label-tertiary/)
+  assert.match(source, /\.dsh-portal-indicator-target\s*\{[^}]*--dsw-alias-label-secondary/)
+  assert.match(source, /\.dsh-portal-indicator-listener-state\s*\{[^}]*--dsw-alias-label-tertiary/)
+  assert.doesNotMatch(source, /dsh-portal-indicator-detail(?!s)/)
 })
 
 test('enters edit mode with a loading state and renders the labelled listener form', async () => {
@@ -2781,7 +3186,6 @@ test('enters the shared restarting state after a save and recovers when the list
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     const poll = harness.timers.timeouts.find((handle) => !handle.cleared && handle.delay === 1500)
@@ -2792,7 +3196,6 @@ test('enters the shared restarting state after a save and recovers when the list
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
     assert.ok(
       textOf(harness.renderer.trees[0]).includes(
@@ -2955,7 +3358,6 @@ test('keeps the restarting state when a second save starts while a read is in fl
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
-      detail: 'Waiting for the Portal to report again. See Settings, Portal listeners.',
     })
 
     harness.timers.intervals[0].callback()
@@ -2964,7 +3366,6 @@ test('keeps the restarting state when a second save starts while a read is in fl
       state: 'active',
       tone: 'success',
       label: 'Portal active',
-      detail: '1 listening. See Settings, Portal listeners.',
     })
   } finally {
     harness.restore()

@@ -472,25 +472,33 @@ Statuses: `handled` (with the test that covers it), `not handled`, `needs decisi
 
 **Situation**: the owner expects the indicator to open the Portal listeners page.
 
-**Expected behaviour**: the indicator is non-interactive and its detail text points to Settings, Portal listeners. It does not read the Settings DOM, replace the shipped settings launcher or publish a navigation API. No documented client API exposes that action today.
+**Expected behaviour**: the indicator is not a Settings link. Clicking it only toggles local listener details; it does not read the Settings DOM, replace the shipped settings launcher or publish a navigation API. No documented client API exposes that action today.
 
-**Status**: handled by `renders the indicator as non-interactive status text without touching the Settings DOM` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 6, Part 2). The indicator renders status text with no button, link or click handler, its detail names Settings, Portal listeners, and the tests reject Settings DOM lookup, the launcher and navigation APIs. Part 4 confirmed the served client module contains the non-interactive registration on all three releases; the rendered appearance remains unverified without browser control.
+**Status**: handled by `renders the indicator as an accessible toggle without touching the Settings DOM or navigation APIs` and `registers the indicator in the composer dock with no props and disposes it with its slot` in `test/client.test.mjs` (Phase 7, Part 1). The indicator is a button that toggles local listener details without fetching or navigating, and the tests reject Settings DOM lookup, the launcher, `openSettings` and the navigation APIs. The rendered appearance remains unverified without browser control.
 
 ### E-063. Listeners are in a mixture of states
 
 **Situation**: one listener is listening and another is retrying or failed, every listener is retrying or failed, or the list is empty.
 
-**Expected behaviour**: the indicator distinguishes active (at least one listening, none failing), partly active (at least one listening plus a retrying or failed listener), unavailable (none listening), not configured (empty list) and loading or starting. It includes listener counts in the detail and never calls the portal active merely because a listener exists.
+**Expected behaviour**: the indicator distinguishes active (at least one listening, none failing), partly active (at least one listening plus a retrying or failed listener), unavailable (none listening), not configured (empty list) and loading or starting. The opened details give the listener count and each listener's address, port and state; its label and tone never call the portal active merely because a listener exists.
 
-**Status**: handled by `maps each shared status view to the indicator label, detail and colour tone` and `maps every indicator tone to a host theme token and hides detail on narrow screens` in `test/client.test.mjs` (Phase 6, Part 2). Loading, active, partly active with one listening plus one retrying, all retrying or failed, zero listeners, status unavailable and restarting each map to their own label, detail and tone; the counts never claim an active portal without a listening listener.
+**Status**: handled by `maps each shared status view to the indicator label and colour tone`, `reveals the plural listener count and every IPv4 and IPv6 endpoint and state` and `reports zero listeners after a successful empty reading when expanded` in `test/client.test.mjs` (Phase 7, Part 1). Loading, active, partly active with one listening plus one retrying, all retrying or failed, zero listeners, status unavailable and restarting each map to their own label and tone; the opened details name each endpoint and state, and zero listeners is shown only after a successful reading.
 
 ### E-064. The status route is unavailable while the plugin is absent or restarting
 
 **Situation**: the plugin has not loaded, the Host has no Fetch seam, or a save has restarted the plugin and the route is momentarily absent.
 
-**Expected behaviour**: with no prior snapshot, the indicator shows status unavailable rather than not configured or active. After a save it shows restarting until the route returns. A transient failure after a good reading keeps the last snapshot with a stale note, as the settings page already does.
+**Expected behaviour**: with no prior snapshot, the indicator shows status unavailable rather than not configured or active, and its details say they are not available yet. After a save it shows restarting until the route returns and does not present the old listeners as current. A transient failure after a good reading keeps the last snapshot, with the stale note in its opened details, as the settings page already does.
 
-**Status**: handled for the client states by `maps each shared status view to the indicator label, detail and colour tone`, `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 6, Part 2). A status read that was in flight when a local save started is aborted, and only a later successful read clears restarting. The save UI that triggers the restart is Part 3. Part 4's live restart sequence left the status route reporting `listening` again on all three releases.
+**Status**: handled for the client states by `maps each shared status view to the indicator label and colour tone`, `says listener details are not available yet while the first reading is loading`, `says listener details are not available yet when the first reading fails or is missing`, `keeps the last-good listener details with the stale wording after a failed refresh`, `does not present old listeners as current while restarting`, `shows the local save-triggered restarting state until the status route reports again` and `keeps the restarting state when a read was already in flight` in `test/client.test.mjs` (Phase 7, Part 1). A status read that was in flight when a local save started is aborted, and only a later successful read clears restarting. The save UI that triggers the restart is Part 3. Part 4's live restart sequence left the status route reporting `listening` again on all three releases.
+
+### E-067. Holding Space or Enter repeats the indicator toggle
+
+**Situation**: the owner holds Space or Enter on the focused status line instead of pressing it once.
+
+**Expected behaviour**: one activation toggles the details region once; a held key should not flip it repeatedly.
+
+**Status**: not handled, noted by the Phase 7 reviewer. The toggle handles every Enter or Space keydown and does not ignore `event.repeat`, so holding the key flips the details at the keyboard repeat rate. Ordinary pointer, Enter and Space presses toggle once; the impact is low and no data or configuration changes.
 
 ## Operations
 
