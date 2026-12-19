@@ -5,14 +5,17 @@
  *
  * This is a classic script, not an ES module. The shell evaluates it and the
  * module loader materialises the factory on first import. The factory requires
- * only `react` from the shell's module table, so the panel adds no dependency,
- * no iframe and no DOM outside its own component. The matching Host half is
- * `src/index.js`, which registers the token-free route this panel polls.
+ * only `react` and `react-dom` from the shell's module table, the shared
+ * baseline the host popups already use, so the panel adds no dependency, no
+ * iframe and no DOM outside its own component and document-level popup. The
+ * matching Host half is `src/index.js`, which registers the token-free route
+ * this panel polls.
  */
 window.__ModuleLoader__.load({
   id: '@lucasholik/dsh-portal',
   factory(require) {
     const React = require('react')
+    const { createPortal } = require('react-dom')
 
     /** Dictionary namespace owned by this plugin. */
     const NS = 'dsh-portal'
@@ -743,27 +746,76 @@ window.__ModuleLoader__.load({
         font-weight: 500;
         overflow-wrap: anywhere;
       }
-      .dsh-portal-indicator-details {
+      .dsh-portal-indicator-dialog {
+        position: fixed;
+        z-index: 1100;
+        box-sizing: border-box;
+        width: max-content;
+        min-width: min(300px, calc(100vw - 24px));
+        max-width: min(440px, calc(100vw - 24px));
+        padding: 16px;
+        border: 0;
+        border-radius: var(--dsw-radius-lg);
+        background: var(--dsw-specific-menu);
+        backdrop-filter: var(--dsw-menu-backdrop-filter);
+        --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+        box-shadow: var(--dsw-elevation-prominent);
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-secondary);
+        cursor: default;
+        max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
+        overflow-x: hidden;
+        overflow-y: auto;
+        --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+        --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+        position-area: none;
+        top: max(12px, var(--dsh-frame-overlay-top, 12px));
+        bottom: calc(anchor(top) + 8px);
+        left: anchor(left);
+        right: 12px;
+        position-try-fallbacks: --dsh-portal-stat-window, --dsh-portal-stat-opposite, --dsh-portal-stat-wide-opposite, --dsh-portal-stat-tall, --dsh-portal-stat-viewport;
+        align-self: end;
+        justify-self: start;
+        height: fit-content;
+        min-height: 0;
+        margin: 0;
+      }
+      .dsh-portal-indicator-heading {
         display: flex;
-        flex-basis: 100%;
-        flex-direction: column;
-        gap: 2px;
-        min-width: 0;
-        color: var(--dsw-alias-label-tertiary);
-        overflow-wrap: anywhere;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 8px;
+        color: var(--dsw-alias-label-primary);
+        font-weight: 500;
+      }
+      .dsh-portal-indicator-title {
+        margin: 0;
+        font: inherit;
       }
       .dsh-portal-indicator-count {
         margin: 0;
-        color: var(--dsw-alias-label-secondary);
+        color: var(--dsw-alias-label-primary);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .dsh-portal-indicator-rule {
+        margin-bottom: 10px;
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
       }
       .dsh-portal-indicator-stale,
       .dsh-portal-indicator-message {
         margin: 0;
+        color: var(--dsw-alias-label-tertiary);
+      }
+      .dsh-portal-indicator-stale {
+        margin-bottom: 8px;
       }
       .dsh-portal-indicator-list {
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 6px;
         margin: 0;
         padding: 0;
         list-style: none;
@@ -771,14 +823,58 @@ window.__ModuleLoader__.load({
       .dsh-portal-indicator-listener {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px 8px;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 12px;
         min-width: 0;
       }
       .dsh-portal-indicator-target {
         color: var(--dsw-alias-label-secondary);
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
       }
       .dsh-portal-indicator-listener-state {
         color: var(--dsw-alias-label-tertiary);
+      }
+      @position-try --dsh-portal-stat-window {
+        position-area: none;
+        top: max(12px, var(--dsh-frame-overlay-top, 12px));
+        bottom: calc(anchor(top) + 8px);
+        left: 12px;
+        right: 12px;
+        margin: 0;
+        align-self: safe end;
+        justify-self: safe end;
+      }
+      @position-try --dsh-portal-stat-opposite {
+        top: calc(anchor(bottom) + 8px);
+        bottom: 12px;
+        align-self: start;
+      }
+      @position-try --dsh-portal-stat-wide-opposite {
+        top: calc(anchor(bottom) + 8px);
+        bottom: 12px;
+        left: 12px;
+        right: 12px;
+        align-self: start;
+        justify-self: safe end;
+      }
+      @position-try --dsh-portal-stat-tall {
+        position-area: none;
+        top: max(12px, var(--dsh-frame-overlay-top, 12px));
+        bottom: 12px;
+        left: anchor(left);
+        right: 12px;
+        margin: 0;
+        align-self: safe start;
+        justify-self: start;
+      }
+      @position-try --dsh-portal-stat-viewport {
+        position-area: none;
+        inset: max(12px, var(--dsh-frame-overlay-top, 12px)) 12px 12px;
+        margin: 0;
+        align-self: safe start;
+        justify-self: safe end;
       }
     `
 
@@ -3264,7 +3360,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Describe the listener details shown when the indicator is expanded. Only
+     * Describe the listener details shown while the popup is open. Only
      * a successful, non-restarting reading counts as current; a last-good
      * snapshot stays visible with its stale wording, while loading, failures
      * before a first reading and a restart have no listener details yet.
@@ -3283,7 +3379,7 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Render the expanded indicator's listener count, endpoints and states.
+     * Render the popup's listener details below its heading.
      *
      * @param {ReturnType<typeof describeIndicatorDetails>} details
      * @param {(key: string) => string} t
@@ -3302,13 +3398,7 @@ window.__ModuleLoader__.load({
 
       const count = details.listeners.length
       /** @type {unknown[]} */
-      const children = [
-        React.createElement(
-          'p',
-          { key: 'count', className: 'dsh-portal-indicator-count' },
-          `${count} ${t(count === 1 ? 'indicatorListenerSingular' : 'indicatorListenerPlural')}`,
-        ),
-      ]
+      const children = []
       if (details.stale && details.updatedAt !== null) {
         children.push(
           React.createElement(
@@ -3362,27 +3452,50 @@ window.__ModuleLoader__.load({
       return children
     }
 
-    /** Give each mounted indicator its own details region id. */
+    /**
+     * Whether an event target sits inside a rendered element.
+     *
+     * @param {unknown} container
+     * @param {unknown} target
+     * @returns {boolean}
+     */
+    function containsTarget(container, target) {
+      if (container === null || container === undefined) return false
+      if (target === null || target === undefined) return false
+      if (typeof Node !== 'undefined' && !(target instanceof Node)) return false
+      const element = /** @type {{ contains?: unknown }} */ (container)
+      if (typeof element.contains !== 'function') return false
+      return /** @type {(node: unknown) => boolean} */ (element.contains)(target)
+    }
+
+    /** Give each mounted indicator its own dialog id and anchor name. */
     let nextIndicatorId = 0
 
     /**
      * The compact presence indicator below the composer. Its toggle reads only
      * the shared store: no documented client API opens Settings, so it neither
      * links there nor reads the Settings DOM. Its root is checked for rendering
-     * so a hidden session does not keep polling. Expanding it is local state
-     * only, so it makes no request and changes no configuration.
+     * so a hidden session does not keep polling. Opening it is local state
+     * only, so it makes no request and changes no configuration. The listener
+     * popup mounts in the application document through `createPortal` from the
+     * shared `react-dom` module and anchors above its trigger with CSS, so it
+     * does not depend on the newer optional `useDocumentPortal` prop.
      *
      * @param {{ t?: unknown }} [props]
      */
     function PortalIndicator(props) {
       const t = translator(props?.t)
       const rootRef = React.useRef(null)
-      const detailsIdRef = React.useRef(null)
-      if (detailsIdRef.current === null) {
-        detailsIdRef.current = `dsh-portal-indicator-details-${nextIndicatorId}`
+      const panelRef = React.useRef(null)
+      const idsRef = React.useRef(null)
+      if (idsRef.current === null) {
+        idsRef.current = {
+          dialogId: `dsh-portal-indicator-dialog-${nextIndicatorId}`,
+          anchorName: `--dsh-portal-indicator-anchor-${nextIndicatorId}`,
+        }
         nextIndicatorId += 1
       }
-      const detailsId = detailsIdRef.current
+      const { dialogId, anchorName } = idsRef.current
       const [open, setOpen] = React.useState(false)
       const view = useStatusStore(rootRef)
       const indicator = describeIndicator(view, t)
@@ -3393,16 +3506,61 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Toggle from the keyboard and suppress the button's native click so an
-       * Enter or Space press does not change the state twice.
+       * Toggle from Enter or Space and suppress the button's native click. A
+       * repeat is still prevented, because Chromium emits a click for every
+       * auto-repeated Enter keydown, but it does not toggle again.
        *
-       * @param {{ key?: unknown, preventDefault?: () => void }} event
+       * @param {{ key?: unknown, repeat?: unknown, preventDefault?: () => void }} event
        */
       function onKeyDown(event) {
         if (event.key !== 'Enter' && event.key !== ' ') return
         if (typeof event.preventDefault === 'function') event.preventDefault()
+        if (event.repeat === true) return
         toggle()
       }
+
+      /**
+       * Close the popup on Escape or a pointer press or click outside it. The
+       * trigger and the portaled panel count as inside; an outside click is
+       * never cancelled, so it still activates the control it lands on.
+       */
+      React.useEffect(() => {
+        if (!open) return undefined
+        if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+          return undefined
+        }
+
+        /** @param {unknown} target */
+        function isOutside(target) {
+          return (
+            !containsTarget(rootRef.current, target) && !containsTarget(panelRef.current, target)
+          )
+        }
+
+        /** @param {{ key?: unknown }} event */
+        function onKeyDown(event) {
+          if (event.key === 'Escape') setOpen(false)
+        }
+
+        /** @param {{ target?: unknown }} event */
+        function onPointerDown(event) {
+          if (isOutside(event.target)) setOpen(false)
+        }
+
+        /** @param {{ target?: unknown }} event */
+        function onClick(event) {
+          if (isOutside(event.target)) setOpen(false)
+        }
+
+        document.addEventListener('keydown', onKeyDown)
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('click', onClick, true)
+        return () => {
+          document.removeEventListener('keydown', onKeyDown)
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('click', onClick, true)
+        }
+      }, [open])
 
       /** @type {unknown[]} */
       const children = [
@@ -3414,8 +3572,9 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-portal-indicator-toggle',
             'aria-label': indicator.label,
+            'aria-haspopup': 'dialog',
             'aria-expanded': open ? 'true' : 'false',
-            'aria-controls': detailsId,
+            'aria-controls': dialogId,
             onClick: toggle,
             onKeyDown,
           },
@@ -3428,23 +3587,8 @@ window.__ModuleLoader__.load({
           React.createElement('span', { className: 'dsh-portal-indicator-label' }, indicator.label),
         ),
       ]
-      if (open) {
-        children.push(
-          React.createElement(
-            'div',
-            {
-              key: 'details',
-              id: detailsId,
-              className: 'dsh-portal-indicator-details',
-              role: 'region',
-              'aria-label': t('indicatorDetailsLabel'),
-            },
-            renderIndicatorDetails(details, t),
-          ),
-        )
-      }
 
-      return React.createElement(
+      const root = React.createElement(
         'div',
         {
           ref: rootRef,
@@ -3452,9 +3596,60 @@ window.__ModuleLoader__.load({
           role: 'status',
           'data-state': indicator.state,
           'aria-label': indicator.label,
+          style: { anchorName },
         },
         children,
       )
+
+      let dialog = null
+      if (open) {
+        const count =
+          details.kind === 'ready'
+            ? `${details.listeners.length} ${t(
+                details.listeners.length === 1
+                  ? 'indicatorListenerSingular'
+                  : 'indicatorListenerPlural',
+              )}`
+            : null
+        dialog = createPortal(
+          React.createElement(
+            'div',
+            {
+              ref: panelRef,
+              id: dialogId,
+              className: 'dsh-portal-indicator-dialog',
+              role: 'dialog',
+              'aria-label': t('indicatorDetailsLabel'),
+              style: { positionAnchor: anchorName },
+            },
+            React.createElement(
+              'div',
+              { key: 'heading', className: 'dsh-portal-indicator-heading' },
+              React.createElement(
+                'h2',
+                { key: 'title', className: 'dsh-portal-indicator-title' },
+                t('indicatorDetailsLabel'),
+              ),
+              count === null
+                ? null
+                : React.createElement(
+                    'span',
+                    { key: 'count', className: 'dsh-portal-indicator-count' },
+                    count,
+                  ),
+            ),
+            React.createElement('div', {
+              key: 'rule',
+              className: 'dsh-portal-indicator-rule',
+              'aria-hidden': true,
+            }),
+            renderIndicatorDetails(details, t),
+          ),
+          document.body,
+        )
+      }
+
+      return React.createElement(React.Fragment, null, root, dialog)
     }
 
     /**

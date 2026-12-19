@@ -69,10 +69,15 @@ function createElement(type, props, ...children) {
   return { type, props: props ?? {}, children }
 }
 
+/** The fake `react-dom` portal element type. */
+const PORTAL_TYPE = Symbol('react-dom.portal')
+
 /**
  * A minimal synchronous React hook runtime. It supports the three hooks the
  * panel uses, renders function components to plain objects and lets the tests
- * inspect the tree without a browser or a real renderer.
+ * inspect the tree without a browser or a real renderer. Host nodes are
+ * reconciled by type and key so a remount caused by a changing root shape is
+ * visible, and focus follows the node it was given to.
  */
 function createRenderer() {
   /** @type {Map<Function, { hooks: any[], index: number, unmounted: boolean }>} */
@@ -86,6 +91,10 @@ function createRenderer() {
   /** @type {any} */
   let current = null
   let scheduled = false
+  /** @type {any} */
+  let activeElement = null
+  /** @type {{ container: unknown }[]} */
+  const portalCalls = []
 
   /** @returns {any} */
   function requireCurrent() {
@@ -95,6 +104,7 @@ function createRenderer() {
 
   const react = {
     createElement,
+    Fragment: Symbol('react.fragment'),
     /**
      * @param {unknown | (() => unknown)} initial
      * @returns {[unknown, (next: unknown) => void]}
@@ -145,13 +155,80 @@ function createRenderer() {
   }
 
   /**
-   * @param {unknown} node
+   * @param {string | symbol} type
    * @returns {any}
    */
-  function renderNode(node) {
+  function createRenderedNode(type) {
+    const rendered = {
+      type,
+      props: {},
+      children: [],
+      key: undefined,
+      focused: false,
+      /** Record that this node received focus. */
+      focus() {
+        this.focused = true
+        activeElement = rendered
+        focused.push(this)
+      },
+      /**
+       * Model DOM containment for inside and outside dismissal checks.
+       *
+       * @param {unknown} candidate
+       * @returns {boolean}
+       */
+      contains(candidate) {
+        return nodeContains(rendered, candidate)
+      },
+    }
+    return rendered
+  }
+
+  const reactDom = {
+    /**
+     * Build a portal boundary the renderer can see, including its target
+     * container, so tests can tell portaled content from dock markup.
+     *
+     * @param {unknown} children
+     * @param {unknown} container
+     */
+    createPortal(children, container) {
+      portalCalls.push({ container })
+      const items = Array.isArray(children) ? children : [children]
+      return { type: PORTAL_TYPE, props: { container }, children: items }
+    },
+  }
+
+  /**
+   * @param {unknown} value
+   * @returns {boolean}
+   */
+  function isRenderedNode(value) {
+    return (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      'children' in value &&
+      'props' in value
+    )
+  }
+
+  /**
+   * Reconcile an element tree with the previous render. Host nodes keep their
+   * identity when type and key match, like React, so a changing root shape
+   * remounts the nodes underneath it and loses their focus.
+   *
+   * @param {unknown} node
+   * @param {unknown} old
+   * @returns {any}
+   */
+  function reconcile(node, old) {
     if (node === null || node === undefined || typeof node === 'boolean') return null
     if (typeof node === 'string' || typeof node === 'number') return String(node)
-    if (Array.isArray(node)) return node.map(renderNode)
+    if (Array.isArray(node)) {
+      const oldItems = Array.isArray(old) ? old : []
+      return node.map((child, index) => reconcile(child, oldItems[index]))
+    }
 
     const element = /** @type {FakeElement} */ (node)
     if (typeof element.type === 'function') {
@@ -173,25 +250,72 @@ function createRenderer() {
       } finally {
         current = outer
       }
-      return renderNode(output)
+      const previous = isRenderedNode(old) ? old : undefined
+      return reconcile(output, previous)
     }
 
-    const rendered = {
-      type: element.type,
-      props: element.props,
-      children: element.children.map(renderNode),
-      /** Record that this node received focus. */
-      focus() {
-        this.focused = true
-        focused.push(this)
-      },
+    if (element.type === PORTAL_TYPE) {
+      const container = element.props.container
+      const reuse =
+        isRenderedNode(old) && old.type === 'portal' && old.portalContainer === container
+      const rendered = reuse ? old : createRenderedNode('portal')
+      rendered.portalContainer = container
+      rendered.children = element.children.map((child, index) =>
+        reconcile(child, reuse ? old.children[index] : undefined),
+      )
+      return rendered
     }
+
+    const key = element.props.key
+    const reuse = isRenderedNode(old) && old.type === element.type && old.key === key
+    const rendered = reuse ? old : createRenderedNode(element.type)
+    rendered.key = key
+    rendered.props = element.props
+    rendered.children = element.children.map((child, index) =>
+      reconcile(child, reuse ? old.children[index] : undefined),
+    )
     const ref = element.props.ref
     if (ref !== null && typeof ref === 'object' && 'current' in ref) {
       const target = /** @type {{ current: unknown }} */ (ref)
       target.current = rendered
     }
     return rendered
+  }
+
+  /**
+   * @param {unknown} tree
+   * @param {Set<unknown>} nodes
+   */
+  function collectRenderedNodes(tree, nodes) {
+    if (tree === null || tree === undefined || typeof tree === 'string') return
+    if (Array.isArray(tree)) {
+      for (const child of tree) collectRenderedNodes(child, nodes)
+      return
+    }
+    if (typeof tree !== 'object') return
+    nodes.add(tree)
+    if (Array.isArray(tree.children)) {
+      for (const child of tree.children) collectRenderedNodes(child, nodes)
+    }
+  }
+
+  /**
+   * Clear focus on nodes that the new render removed.
+   *
+   * @param {unknown} oldTree
+   * @param {unknown} newTree
+   */
+  function releaseRemovedFocus(oldTree, newTree) {
+    if (oldTree === null || oldTree === undefined) return
+    const previous = new Set()
+    collectRenderedNodes(oldTree, previous)
+    const kept = new Set()
+    collectRenderedNodes(newTree, kept)
+    for (const node of previous) {
+      if (kept.has(node)) continue
+      node.focused = false
+      if (activeElement === node) activeElement = null
+    }
   }
 
   function runEffects() {
@@ -206,9 +330,11 @@ function createRenderer() {
     scheduled = true
     queueMicrotask(() => {
       scheduled = false
-      if (roots.length === 0) return
       for (const entry of roots) {
-        entry.tree = renderNode(react.createElement(entry.Component, entry.props))
+        const previous = entry.tree
+        const next = reconcile(react.createElement(entry.Component, entry.props), previous)
+        releaseRemovedFocus(previous, next)
+        entry.tree = next
       }
       runEffects()
     })
@@ -223,7 +349,7 @@ function createRenderer() {
     mount(Component, props = {}) {
       const entry = { Component, props, tree: null }
       roots.push(entry)
-      entry.tree = renderNode(react.createElement(Component, props))
+      entry.tree = reconcile(react.createElement(Component, props), null)
       runEffects()
       return entry.tree
     },
@@ -239,6 +365,12 @@ function createRenderer() {
     get focused() {
       return focused
     },
+    /** @returns {any} */
+    get activeElement() {
+      return activeElement
+    },
+    /** Every `createPortal` call, including its target container. */
+    portalCalls,
     /**
      * Mount entries keep their own hooks, so one consumer can leave while the
      * other stays mounted and polling.
@@ -249,7 +381,8 @@ function createRenderer() {
     unmountComponent(Component) {
       const index = roots.findIndex((entry) => entry.Component === Component)
       if (index === -1) return false
-      roots.splice(index, 1)
+      const [entry] = roots.splice(index, 1)
+      releaseRemovedFocus(entry.tree, null)
       const instance = instances.get(Component)
       if (instance !== undefined) {
         instance.unmounted = true
@@ -263,6 +396,7 @@ function createRenderer() {
       return true
     },
     unmount() {
+      for (const entry of roots) releaseRemovedFocus(entry.tree, null)
       for (const instance of instances.values()) {
         instance.unmounted = true
         for (const hook of instance.hooks) {
@@ -274,8 +408,27 @@ function createRenderer() {
       instances.clear()
       queued.length = 0
       roots.length = 0
+      activeElement = null
     },
+    reactDom,
   }
+}
+
+/**
+ * Whether a rendered node contains a candidate node.
+ *
+ * @param {unknown} container
+ * @param {unknown} candidate
+ * @returns {boolean}
+ */
+function nodeContains(container, candidate) {
+  if (container === candidate) return true
+  if (container === null || container === undefined) return false
+  if (Array.isArray(container)) return container.some((child) => nodeContains(child, candidate))
+  if (typeof container !== 'object') return false
+  const children = /** @type {{ children?: unknown[] }} */ (container).children
+  if (!Array.isArray(children)) return false
+  return children.some((child) => nodeContains(child, candidate))
 }
 
 /**
@@ -338,6 +491,110 @@ function createTimerHarness() {
       globalThis.clearTimeout = original.clearTimeout
       globalThis.setInterval = original.setInterval
       globalThis.clearInterval = original.clearInterval
+    },
+  }
+}
+
+/**
+ * A minimal document that records native listeners and dispatches events to
+ * them and to a target action, so dismissal and propagation stay observable.
+ */
+function createDocumentHarness() {
+  const originalDocument = globalThis.document
+  /** @type {Map<string, { listener: Function, capture: boolean }[]>} */
+  const listeners = new Map()
+
+  const body = { tagName: 'BODY' }
+  const fakeDocument = {
+    visibilityState: 'visible',
+    body,
+    /**
+     * @param {string} type
+     * @param {Function} listener
+     * @param {boolean | { capture?: boolean }} [options]
+     */
+    addEventListener(type, listener, options) {
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture)
+      const entries = listeners.get(type) ?? []
+      entries.push({ listener, capture })
+      listeners.set(type, entries)
+    },
+    /**
+     * @param {string} type
+     * @param {Function} listener
+     * @param {boolean | { capture?: boolean }} [options]
+     */
+    removeEventListener(type, listener, options) {
+      const capture = typeof options === 'boolean' ? options : Boolean(options?.capture)
+      const entries = (listeners.get(type) ?? []).filter(
+        (entry) => entry.listener !== listener || entry.capture !== capture,
+      )
+      if (entries.length === 0) listeners.delete(type)
+      else listeners.set(type, entries)
+    },
+    /** @param {string} [type] */
+    listenerCount(type) {
+      if (type !== undefined) return (listeners.get(type) ?? []).length
+      let total = 0
+      for (const entries of listeners.values()) total += entries.length
+      return total
+    },
+    /** @returns {string[]} */
+    listenerTypes() {
+      return [...listeners.keys()]
+    },
+    /**
+     * Dispatch to document capture listeners, the target action, and document
+     * bubble listeners unless propagation was stopped.
+     *
+     * @param {string} type
+     * @param {any} target
+     * @param {Record<string, unknown>} [init]
+     */
+    dispatch(type, target, init = {}) {
+      const event = {
+        type,
+        target,
+        defaultPrevented: false,
+        propagationStopped: false,
+        preventDefault() {
+          this.defaultPrevented = true
+        },
+        stopPropagation() {
+          this.propagationStopped = true
+        },
+        ...init,
+      }
+      const entries = listeners.get(type) ?? []
+      for (const entry of entries) {
+        if (entry.capture) entry.listener(event)
+      }
+      if (
+        !event.propagationStopped &&
+        target !== null &&
+        typeof target === 'object' &&
+        typeof target[type] === 'function'
+      ) {
+        target[type](event)
+      }
+      if (!event.propagationStopped) {
+        for (const entry of entries) {
+          if (!entry.capture) entry.listener(event)
+        }
+      }
+      return event
+    },
+  }
+
+  globalThis.document = /** @type {any} */ (fakeDocument)
+  return {
+    document: fakeDocument,
+    restore() {
+      if (originalDocument === undefined) {
+        delete globalThis.document
+      } else {
+        globalThis.document = originalDocument
+      }
     },
   }
 }
@@ -460,6 +717,7 @@ function createFakeContext(options = {}) {
 async function createMountedPlugin(options = {}) {
   const definitions = await loadClient()
   const timers = createTimerHarness()
+  const documentHarness = globalThis.document === undefined ? createDocumentHarness() : null
   const calls = []
   const handler = options.fetch ?? (async () => jsonResponse({ listeners: [] }))
   const restoreFetch = installFetch((url, init) => {
@@ -473,13 +731,18 @@ async function createMountedPlugin(options = {}) {
   /** @type {ReturnType<typeof createFakeContext>} */
   let fake
   try {
-    plugin = definitions[0].factory(() => renderer.react)
+    plugin = definitions[0].factory((specifier) => {
+      if (specifier === 'react') return renderer.react
+      if (specifier === 'react-dom') return renderer.reactDom
+      throw new Error(`unexpected client module ${String(specifier)}`)
+    })
     fake = createFakeContext({ missingSlots: options.missingSlots })
     plugin.apply(fake.ctx)
   } catch (error) {
     renderer.unmount()
     restoreFetch()
     timers.restore()
+    documentHarness?.restore()
     throw error
   }
 
@@ -496,10 +759,12 @@ async function createMountedPlugin(options = {}) {
     plugin,
     section,
     indicator,
+    document: documentHarness?.document ?? null,
     restore() {
       renderer.unmount()
       restoreFetch()
       timers.restore()
+      documentHarness?.restore()
     },
   }
 }
@@ -533,6 +798,7 @@ async function mountIndicator(options = {}) {
     const component = /** @type {Function} */ (harness.indicator.component)
     const props = options.t === undefined ? {} : { t: options.t }
     harness.renderer.mount(component, props)
+    harness.indicatorProps = props
   } catch (error) {
     harness.restore()
     throw error
@@ -649,6 +915,15 @@ function hasClass(className) {
     const value = element.props.className
     return typeof value === 'string' && value.split(' ').includes(className)
   }
+}
+
+/**
+ * Whether a rendered node is the boundary the fake `react-dom` portal made.
+ *
+ * @param {any} element
+ */
+function isPortalBoundary(element) {
+  return element !== null && typeof element === 'object' && 'portalContainer' in element
 }
 
 /** @param {unknown} tree */
@@ -811,8 +1086,8 @@ function createScriptedFetch(initial = {}) {
 }
 
 /**
- * Check the indicator's state, label and colour tone, and that it is collapsed
- * or expanded as expected.
+ * Check the indicator's state, label, colour tone and trigger wiring, and that
+ * its portaled dialog is absent or open as expected.
  *
  * @param {unknown} tree
  * @param {{ state: string, tone: string, label: string, expanded?: boolean, detailsLabel?: string }} expected
@@ -824,18 +1099,28 @@ function assertIndicator(tree, expected) {
   assert.equal(root.props['data-state'], expected.state)
   assert.equal(root.props['aria-label'], expected.label)
   assert.equal(root.props.title, undefined)
+  assert.equal(typeof root.props.style.anchorName, 'string')
+  assert.match(root.props.style.anchorName, /^--/)
+  assert.equal(findAll(root, (element) => element.type === 'button').length, 1)
+  assert.equal(findAll(root, (element) => element.type === 'span').length, 2)
+  assert.equal(
+    findAll(root, (element) => ['p', 'ul', 'li', 'h2'].includes(element.type)).length,
+    0,
+    'the trigger markup should carry no listener details',
+  )
   assert.equal(textOf(find(tree, hasClass('dsh-portal-indicator-label'))), expected.label)
-  assert.equal(find(tree, hasClass('dsh-portal-indicator-detail')), null)
   const toggle = find(tree, hasClass('dsh-portal-indicator-toggle'))
   assert.ok(toggle, 'the indicator should render a toggle control')
   assert.equal(toggle.type, 'button')
   assert.equal(toggle.props.type, 'button')
   assert.equal(toggle.props['aria-label'], expected.label)
+  assert.equal(toggle.props['aria-haspopup'], 'dialog')
   assert.equal(toggle.props['aria-expanded'], expected.expanded === true ? 'true' : 'false')
   assert.equal(typeof toggle.props['aria-controls'], 'string')
   assert.ok(toggle.props['aria-controls'].length > 0)
   assert.equal(typeof toggle.props.onClick, 'function')
   assert.equal(typeof toggle.props.onKeyDown, 'function')
+  assert.equal(toggle.props.onKeyUp, undefined)
   assert.equal(textOf(toggle), expected.label)
   const dot = find(tree, hasClass('dsh-portal-indicator-dot'))
   assert.ok(dot, 'the indicator should render a dot')
@@ -843,15 +1128,41 @@ function assertIndicator(tree, expected) {
   assert.equal(dot.props['data-state'], expected.state)
   assert.equal(dot.props['data-tone'], expected.tone)
   assert.equal(dot.props['aria-hidden'], true)
-  const details = find(tree, hasClass('dsh-portal-indicator-details'))
+  const dialog = find(tree, hasClass('dsh-portal-indicator-dialog'))
   if (expected.expanded === true) {
-    assert.ok(details, 'the expanded indicator should render its details region')
-    assert.equal(details.type, 'div')
-    assert.equal(details.props.id, toggle.props['aria-controls'])
-    assert.equal(details.props.role, 'region')
-    assert.equal(details.props['aria-label'], expected.detailsLabel ?? 'Listener details')
+    assert.ok(dialog, 'the open indicator should render its dialog')
+    assert.equal(dialog.type, 'div')
+    assert.equal(dialog.props.id, toggle.props['aria-controls'])
+    assert.equal(dialog.props.role, 'dialog')
+    assert.equal(dialog.props['aria-modal'], undefined)
+    assert.equal(dialog.props['aria-label'], expected.detailsLabel ?? 'Listener details')
+    assert.equal(dialog.props.style.positionAnchor, root.props.style.anchorName)
+    const portal = find(tree, isPortalBoundary)
+    assert.ok(portal, 'the dialog should render through the document portal')
+    assert.ok(
+      find(portal, (element) => element === dialog),
+      'the dialog should sit in the portal',
+    )
+    assert.equal(
+      find(root, (element) => element === dialog),
+      null,
+      'the dialog must not live inside the composer dock root',
+    )
+    assert.equal(
+      find(toggle, (element) => element === dialog),
+      null,
+    )
+    assert.equal(
+      textOf(find(dialog, (element) => element.type === 'h2')),
+      expected.detailsLabel ?? 'Listener details',
+    )
   } else {
-    assert.equal(details, null, 'the collapsed indicator should not render its details region')
+    assert.equal(dialog, null, 'the collapsed indicator should not render its dialog')
+    assert.equal(
+      find(tree, isPortalBoundary),
+      null,
+      'the collapsed indicator should render no portal',
+    )
   }
 }
 
@@ -878,23 +1189,30 @@ async function clickIndicator(harness) {
 }
 
 /**
- * Activate the indicator's toggle with a key press, reporting whether the
- * default was suppressed. A native button activates on Enter and Space.
+ * Press Enter or Space on the trigger. A browser emits the button's native
+ * click for the keydown unless its default is prevented, and Chromium does so
+ * for every repeated Enter keydown, so the fake does the same.
  *
  * @param {{ renderer: { tree: unknown } }} harness
  * @param {string} key
- * @returns {Promise<boolean>}
+ * @param {{ repeat?: boolean }} [options]
+ * @returns {Promise<{ key: string, repeat: boolean, defaultPrevented: boolean }>}
  */
-async function pressIndicatorKey(harness, key) {
-  let prevented = false
-  indicatorToggle(harness.renderer.tree).props.onKeyDown({
+async function pressIndicatorKey(harness, key, options = {}) {
+  const toggle = indicatorToggle(harness.renderer.tree)
+  const event = {
     key,
+    repeat: options.repeat === true,
+    defaultPrevented: false,
     preventDefault() {
-      prevented = true
+      this.defaultPrevented = true
     },
-  })
+  }
+  assert.equal(typeof toggle.props.onKeyDown, 'function')
+  toggle.props.onKeyDown(event)
+  if (!event.defaultPrevented) toggle.props.onClick()
   await flush()
-  return prevented
+  return event
 }
 
 test('registers the @lucasholik/dsh-portal module and its section and locale, and disposes them cleanly', async () => {
@@ -909,12 +1227,13 @@ test('registers the @lucasholik/dsh-portal module and its section and locale, an
   const plugin = /** @type {{ inject: string[], apply: (ctx: object) => void }} */ (
     definition.factory((specifier) => {
       requested.push(specifier)
-      assert.equal(specifier, 'react')
-      return { createElement }
+      if (specifier === 'react') return { createElement }
+      if (specifier === 'react-dom') return { createPortal: () => undefined }
+      throw new Error(`unexpected client module ${specifier}`)
     })
   )
 
-  assert.deepEqual(requested, ['react'])
+  assert.deepEqual(requested, ['react', 'react-dom'])
   assert.deepEqual(plugin.inject, ['slots', 'locale'])
   assert.equal(typeof plugin.apply, 'function')
 
@@ -1043,7 +1362,11 @@ test('registers and disposes the settings.section page and renders it with no pr
 
   try {
     const plugin = /** @type {{ apply: (ctx: object) => void }} */ (
-      definitions[0].factory(() => renderer.react)
+      definitions[0].factory((specifier) => {
+        if (specifier === 'react') return renderer.react
+        if (specifier === 'react-dom') return renderer.reactDom
+        throw new Error(`unexpected client module ${specifier}`)
+      })
     )
     const fake = createFakeContext()
     plugin.apply(fake.ctx)
@@ -1083,10 +1406,13 @@ test('registers and disposes the settings.section page and renders it with no pr
   }
 })
 
-test('stays a classic script with no primitives, iframe or document-body writes', () => {
+test('stays a classic script with no primitives, iframe or direct document-body writes', () => {
   assert.doesNotMatch(source, /@deepseek-ai\/dsh-client-ui-primitives/)
   assert.doesNotMatch(source, /<iframe/i)
-  assert.doesNotMatch(source, /document\.body/)
+  assert.doesNotMatch(
+    source,
+    /document\.body\.(?:innerHTML|textContent|append|prepend|appendChild|replaceChildren)/,
+  )
   assert.doesNotMatch(source, /^\s*(?:import|export)\s/m, 'the client must remain a classic script')
 })
 
@@ -1838,7 +2164,7 @@ test('keeps the restarting state when a read was already in flight', async () =>
   }
 })
 
-test('renders the indicator toggle and its details through the injected translator', async () => {
+test('renders the indicator trigger and portaled dialog through the injected translator', async () => {
   const t = (key) => `translated:${key}`
   const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
   const harness = await mountIndicator({
@@ -1860,19 +2186,21 @@ test('renders the indicator toggle and its details through the injected translat
       expanded: true,
       detailsLabel: 'translated:indicatorDetailsLabel',
     })
-    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(details)
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(dialog)
     assert.equal(
-      textOf(find(details, hasClass('dsh-portal-indicator-count'))),
+      textOf(find(dialog, hasClass('dsh-portal-indicator-count'))),
       '1 translated:indicatorListenerSingular',
     )
-    assert.ok(textOf(details).includes('translated:stateListening'))
+    assert.ok(textOf(dialog).includes('translated:stateListening'))
+    const portal = find(harness.renderer.tree, isPortalBoundary)
+    assert.equal(portal.portalContainer, harness.document.body)
   } finally {
     harness.restore()
   }
 })
 
-test('reveals one listener with its singular count and bracketed IPv6 endpoint on click', async () => {
+test('opens one listener with its singular count and bracketed IPv6 endpoint in the dialog', async () => {
   const listener = { address: '::1', port: 3088, state: 'listening', lastError: null }
   const harness = await mountIndicator({
     fetch: async () => jsonResponse({ listeners: [listener] }),
@@ -1893,17 +2221,17 @@ test('reveals one listener with its singular count and bracketed IPv6 endpoint o
       label: 'Portal active',
       expanded: true,
     })
-    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(details)
-    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '1 listener')
-    const rows = findAll(details, (element) => element.type === 'li')
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(dialog)
+    assert.equal(textOf(find(dialog, hasClass('dsh-portal-indicator-count'))), '1 listener')
+    const rows = findAll(dialog, (element) => element.type === 'li')
     assert.equal(rows.length, 1)
     assert.ok(textOf(rows[0]).includes('[::1]:3088'))
     assert.ok(textOf(rows[0]).includes('Listening'))
-    assert.equal(harness.calls.length, 1, 'expanding the line should make no request')
+    assert.equal(harness.calls.length, 1, 'opening the dialog should make no request')
     assert.ok(
       harness.calls.every((call) => call.url === '/api/dsh-portal/status'),
-      'expanding the line should not read or write the configuration route',
+      'opening the dialog should not read or write the configuration route',
     )
 
     await clickIndicator(harness)
@@ -1913,12 +2241,16 @@ test('reveals one listener with its singular count and bracketed IPv6 endpoint o
       label: 'Portal active',
     })
     assert.equal(harness.calls.length, 1)
+    assert.ok(
+      harness.calls.every((call) => call.url === '/api/dsh-portal/status'),
+      'closing the dialog should not read or write the configuration route',
+    )
   } finally {
     harness.restore()
   }
 })
 
-test('reveals the plural listener count and every IPv4 and IPv6 endpoint and state', async () => {
+test('shows the plural listener count and every IPv4 and IPv6 endpoint and state', async () => {
   const listeners = [
     { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null },
     { address: 'fd00::1', port: 3443, state: 'retrying' },
@@ -1941,10 +2273,10 @@ test('reveals the plural listener count and every IPv4 and IPv6 endpoint and sta
       label: 'Portal partly active',
       expanded: true,
     })
-    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(details)
-    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '3 listeners')
-    const rows = findAll(details, (element) => element.type === 'li')
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(dialog)
+    assert.equal(textOf(find(dialog, hasClass('dsh-portal-indicator-count'))), '3 listeners')
+    const rows = findAll(dialog, (element) => element.type === 'li')
     assert.equal(rows.length, 3)
     assert.ok(textOf(rows[0]).includes('127.0.0.1:3088'))
     assert.ok(textOf(rows[0]).includes('Listening'))
@@ -1957,7 +2289,7 @@ test('reveals the plural listener count and every IPv4 and IPv6 endpoint and sta
   }
 })
 
-test('reports zero listeners after a successful empty reading when expanded', async () => {
+test('reports zero listeners in the dialog after a successful empty reading', async () => {
   const harness = await mountIndicator({
     fetch: async () => jsonResponse({ listeners: [] }),
   })
@@ -1975,17 +2307,17 @@ test('reports zero listeners after a successful empty reading when expanded', as
       label: 'Portal not configured',
       expanded: true,
     })
-    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(details)
-    assert.equal(textOf(find(details, hasClass('dsh-portal-indicator-count'))), '0 listeners')
-    assert.ok(textOf(details).includes('No listeners configured.'))
-    assert.equal(findAll(details, (element) => element.type === 'li').length, 0)
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(dialog)
+    assert.equal(textOf(find(dialog, hasClass('dsh-portal-indicator-count'))), '0 listeners')
+    assert.ok(textOf(dialog).includes('No listeners configured.'))
+    assert.equal(findAll(dialog, (element) => element.type === 'li').length, 0)
   } finally {
     harness.restore()
   }
 })
 
-test('says listener details are not available yet while the first reading is loading', async () => {
+test('says listener details are not available in the dialog while loading', async () => {
   const gate = createGate()
   const harness = await mountIndicator({
     fetch: (_url, init) => {
@@ -2007,17 +2339,18 @@ test('says listener details are not available yet while the first reading is loa
       label: 'Portal checking status',
       expanded: true,
     })
-    const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(details)
-    assert.equal(textOf(details), 'Listener details are not available yet.')
-    assert.equal(textOf(details).includes('0 listeners'), false)
-    assert.equal(findAll(details, (element) => element.type === 'li').length, 0)
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(dialog)
+    assert.ok(textOf(dialog).includes('Listener details are not available yet.'))
+    assert.equal(find(dialog, hasClass('dsh-portal-indicator-count')), null)
+    assert.equal(textOf(dialog).includes('0 listeners'), false)
+    assert.equal(findAll(dialog, (element) => element.type === 'li').length, 0)
   } finally {
     harness.restore()
   }
 })
 
-test('says listener details are not available yet when the first reading fails or is missing', async () => {
+test('says listener details are not available in the dialog when the first reading fails or is missing', async () => {
   for (const fetch of [
     async () => notFoundResponse(),
     async () => {
@@ -2039,17 +2372,18 @@ test('says listener details are not available yet when the first reading fails o
         label: 'Portal status unavailable',
         expanded: true,
       })
-      const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-      assert.ok(details)
-      assert.equal(textOf(details), 'Listener details are not available yet.')
-      assert.equal(textOf(details).includes('0 listeners'), false)
+      const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+      assert.ok(dialog)
+      assert.ok(textOf(dialog).includes('Listener details are not available yet.'))
+      assert.equal(find(dialog, hasClass('dsh-portal-indicator-count')), null)
+      assert.equal(textOf(dialog).includes('0 listeners'), false)
     } finally {
       harness.restore()
     }
   }
 })
 
-test('keeps the last-good listener details with the stale wording after a failed refresh', async () => {
+test('keeps the last-good listener details in the dialog with the stale wording after a failed refresh', async () => {
   await withFixedNow(FIXED_NOW, async () => {
     const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
     let failing = false
@@ -2077,9 +2411,9 @@ test('keeps the last-good listener details with the stale wording after a failed
         label: 'Portal active',
         expanded: true,
       })
-      const details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-      assert.ok(details)
-      const text = textOf(details)
+      const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+      assert.ok(dialog)
+      const text = textOf(dialog)
       assert.ok(text.includes(expectedStaleLine(FIXED_NOW)))
       assert.ok(text.includes('1 listener'))
       assert.ok(text.includes('127.0.0.1:3088'))
@@ -2099,23 +2433,26 @@ test('does not present old listeners as current while restarting', async () => {
     await flush()
     await clickIndicator(harness)
     assert.ok(
-      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))).includes(
+      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))).includes(
         '127.0.0.1:3088',
       ),
     )
 
+    const callsBeforeRestart = harness.calls.length
     harness.plugin.statusStore.markRestarting()
     await flush()
+    assert.equal(harness.calls.length, callsBeforeRestart, 'a status change should make no request')
     assertIndicator(harness.renderer.tree, {
       state: 'restarting',
       tone: 'warn',
       label: 'Portal restarting',
       expanded: true,
     })
-    let details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.equal(textOf(details), 'Listener details are not available yet.')
-    assert.equal(textOf(details).includes('127.0.0.1:3088'), false)
-    assert.equal(textOf(details).includes('1 listener'), false)
+    let dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(textOf(dialog).includes('Listener details are not available yet.'))
+    assert.equal(find(dialog, hasClass('dsh-portal-indicator-count')), null)
+    assert.equal(textOf(dialog).includes('127.0.0.1:3088'), false)
+    assert.equal(textOf(dialog).includes('1 listener'), false)
 
     await clickIndicator(harness)
     assertIndicator(harness.renderer.tree, {
@@ -2124,8 +2461,9 @@ test('does not present old listeners as current while restarting', async () => {
       label: 'Portal restarting',
     })
     await clickIndicator(harness)
-    details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.equal(textOf(details), 'Listener details are not available yet.')
+    dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(textOf(dialog).includes('Listener details are not available yet.'))
+    assert.equal(find(dialog, hasClass('dsh-portal-indicator-count')), null)
 
     harness.timers.intervals[0].callback()
     await flush()
@@ -2135,29 +2473,31 @@ test('does not present old listeners as current while restarting', async () => {
       label: 'Portal active',
       expanded: true,
     })
-    details = find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))
-    assert.ok(textOf(details).includes('1 listener'))
-    assert.ok(textOf(details).includes('127.0.0.1:3088'))
+    dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.ok(textOf(dialog).includes('1 listener'))
+    assert.ok(textOf(dialog).includes('127.0.0.1:3088'))
   } finally {
     harness.restore()
   }
 })
 
-test('toggles the indicator from the keyboard with Enter and Space', async () => {
+test('toggles once from Enter or Space and suppresses repeated keydown activation', async () => {
   const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
   const harness = await mountIndicator({
     fetch: async () => jsonResponse({ listeners: [listener] }),
   })
   try {
     await flush()
-    assert.equal(await pressIndicatorKey(harness, 'a'), false)
-    assertIndicator(harness.renderer.tree, {
-      state: 'active',
-      tone: 'success',
-      label: 'Portal active',
-    })
+    const toggle = indicatorToggle(harness.renderer.tree)
+    assert.equal(toggle.type, 'button')
+    assert.equal(toggle.props.type, 'button')
+    assert.equal(toggle.props.onKeyPress, undefined)
+    assert.equal(toggle.props.onKeyUp, undefined)
+    assert.equal(typeof toggle.props.onKeyDown, 'function')
+    assert.equal(typeof toggle.props.onClick, 'function')
 
-    assert.equal(await pressIndicatorKey(harness, 'Enter'), true)
+    let event = await pressIndicatorKey(harness, 'Enter')
+    assert.equal(event.defaultPrevented, true, 'Enter must suppress the native click')
     assertIndicator(harness.renderer.tree, {
       state: 'active',
       tone: 'success',
@@ -2165,26 +2505,295 @@ test('toggles the indicator from the keyboard with Enter and Space', async () =>
       expanded: true,
     })
     assert.ok(
-      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-details'))).includes(
+      textOf(find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))).includes(
         '127.0.0.1:3088',
       ),
     )
 
-    assert.equal(await pressIndicatorKey(harness, 'Enter'), true)
-    assertIndicator(harness.renderer.tree, {
-      state: 'active',
-      tone: 'success',
-      label: 'Portal active',
-    })
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      event = await pressIndicatorKey(harness, 'Enter', { repeat: true })
+      assert.equal(event.defaultPrevented, true, 'a repeated Enter must suppress its native click')
+      assertIndicator(harness.renderer.tree, {
+        state: 'active',
+        tone: 'success',
+        label: 'Portal active',
+        expanded: true,
+      })
+    }
 
-    assert.equal(await pressIndicatorKey(harness, ' '), true)
+    event = await pressIndicatorKey(harness, ' ', { repeat: true })
+    assert.equal(event.defaultPrevented, true, 'a repeated Space must suppress its native click')
     assertIndicator(harness.renderer.tree, {
       state: 'active',
       tone: 'success',
       label: 'Portal active',
       expanded: true,
     })
-    assert.equal(harness.calls.length, 1, 'keyboard toggling should make no request')
+
+    event = await pressIndicatorKey(harness, ' ')
+    assert.equal(event.defaultPrevented, true, 'Space must suppress the native click')
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+
+    event = await pressIndicatorKey(harness, ' ', { repeat: true })
+    assert.equal(event.defaultPrevented, true)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+
+    const ignored = {
+      key: 'a',
+      repeat: false,
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true
+      },
+    }
+    indicatorToggle(harness.renderer.tree).props.onKeyDown(ignored)
+    await flush()
+    assert.equal(ignored.defaultPrevented, false, 'other keys should be left to the browser')
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    assert.equal(harness.calls.length, 1, 'opening and closing should make no request')
+  } finally {
+    harness.restore()
+  }
+})
+
+test('renders through the shared react-dom portal into the body on the floor-shaped path', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    const closedRoot = find(harness.renderer.tree, hasClass('dsh-portal-indicator'))
+    assert.match(closedRoot.props.style.anchorName, /^--dsh-portal-indicator-anchor-\d+$/)
+    await clickIndicator(harness)
+    const firstRoot = find(harness.renderer.tree, hasClass('dsh-portal-indicator'))
+    const firstDialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    const portal = find(harness.renderer.tree, isPortalBoundary)
+    assert.ok(portal, 'the fake portal boundary should be visible in the tree')
+    assert.equal(portal.portalContainer, harness.document.body)
+    assert.equal(harness.renderer.portalCalls.at(-1).container, harness.document.body)
+    assert.ok(find(portal, (element) => element === firstDialog))
+    assert.equal(
+      find(firstRoot, (element) => element === firstDialog),
+      null,
+    )
+    assert.equal(
+      firstDialog.props.id,
+      indicatorToggle(harness.renderer.tree).props['aria-controls'],
+    )
+    assert.equal(firstDialog.props.style.positionAnchor, firstRoot.props.style.anchorName)
+    const serial = firstRoot.props.style.anchorName.match(/(\d+)$/)[1]
+    assert.equal(firstDialog.props.id, `dsh-portal-indicator-dialog-${serial}`)
+    // The declared floor has no useDocumentPortal prop; createPortal from the
+    // shared react-dom module is the baseline that carries the popup there.
+    assert.equal(
+      'useDocumentPortal' in harness.indicatorProps,
+      false,
+      'the popup must not depend on the newer optional prop',
+    )
+    const firstAnchor = firstRoot.props.style.anchorName
+    const firstId = firstDialog.props.id
+
+    assert.equal(harness.renderer.unmountComponent(harness.indicator.component), true)
+    harness.renderer.mount(harness.indicator.component, harness.indicatorProps)
+    await flush()
+    await clickIndicator(harness)
+    const secondRoot = find(harness.renderer.tree, hasClass('dsh-portal-indicator'))
+    const secondDialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    assert.notEqual(secondRoot.props.style.anchorName, firstAnchor)
+    assert.notEqual(secondDialog.props.id, firstId)
+    assert.equal(secondDialog.props.style.positionAnchor, secondRoot.props.style.anchorName)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('keeps the trigger mounted and focused when the popup opens and closes', async () => {
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [] }),
+  })
+  try {
+    await flush()
+    const closedShape = harness.renderer.tree.type
+    const closedRoot = find(harness.renderer.tree, hasClass('dsh-portal-indicator'))
+    const closedToggle = indicatorToggle(harness.renderer.tree)
+    closedToggle.focus()
+    assert.equal(closedToggle.focused, true)
+    assert.equal(harness.renderer.activeElement, closedToggle)
+
+    await clickIndicator(harness)
+    assert.equal(
+      harness.renderer.tree.type,
+      closedShape,
+      'opening must keep the top-level root shape',
+    )
+    assert.equal(find(harness.renderer.tree, hasClass('dsh-portal-indicator')), closedRoot)
+    assert.equal(
+      indicatorToggle(harness.renderer.tree),
+      closedToggle,
+      'opening must not remount the trigger',
+    )
+    assert.equal(closedToggle.focused, true, 'opening must not lose the trigger focus')
+    assert.equal(harness.renderer.activeElement, closedToggle)
+
+    await clickIndicator(harness)
+    assert.equal(
+      harness.renderer.tree.type,
+      closedShape,
+      'closing must keep the top-level root shape',
+    )
+    assert.equal(find(harness.renderer.tree, hasClass('dsh-portal-indicator')), closedRoot)
+    assert.equal(
+      indicatorToggle(harness.renderer.tree),
+      closedToggle,
+      'closing must not remount the trigger',
+    )
+    assert.equal(closedToggle.focused, true, 'closing must not lose the trigger focus')
+    assert.equal(harness.renderer.activeElement, closedToggle)
+  } finally {
+    harness.restore()
+  }
+})
+
+test('closes the dialog on activation, Escape and outside events, and cleans up listeners', async () => {
+  const listener = { address: '127.0.0.1', port: 3088, state: 'listening', lastError: null }
+  const harness = await mountIndicator({
+    fetch: async () => jsonResponse({ listeners: [listener] }),
+  })
+  try {
+    await flush()
+    assert.equal(harness.document.listenerCount(), 0, 'closed popup should add no listeners')
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+    assert.equal(harness.document.listenerCount(), 3)
+    assert.deepEqual([...harness.document.listenerTypes()].sort(), [
+      'click',
+      'keydown',
+      'pointerdown',
+    ])
+    const callsAfterOpen = harness.calls.length
+
+    const root = find(harness.renderer.tree, hasClass('dsh-portal-indicator'))
+    const dialog = find(harness.renderer.tree, hasClass('dsh-portal-indicator-dialog'))
+    const toggle = indicatorToggle(harness.renderer.tree)
+    harness.document.dispatch('keydown', root, { key: 'a' })
+    harness.document.dispatch('pointerdown', dialog)
+    harness.document.dispatch('click', dialog)
+    harness.document.dispatch('pointerdown', toggle)
+    harness.document.dispatch('click', toggle)
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+      expanded: true,
+    })
+
+    harness.document.dispatch('keydown', dialog, { key: 'Escape' })
+    await flush()
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(harness.document.listenerCount(), 0, 'Escape should remove document listeners')
+
+    await clickIndicator(harness)
+    assert.equal(harness.document.listenerCount(), 3)
+    await clickIndicator(harness)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(
+      harness.document.listenerCount(),
+      0,
+      'a second activation should remove document listeners',
+    )
+
+    let pressed = false
+    await clickIndicator(harness)
+    assert.equal(harness.document.listenerCount(), 3)
+    harness.document.dispatch('pointerdown', {
+      pointerdown() {
+        pressed = true
+      },
+    })
+    await flush()
+    assert.equal(pressed, true, 'an outside pointer press should still reach its target')
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(
+      harness.document.listenerCount(),
+      0,
+      'an outside pointer press should remove document listeners',
+    )
+
+    let clicked = false
+    await clickIndicator(harness)
+    const event = harness.document.dispatch('click', {
+      click() {
+        clicked = true
+      },
+    })
+    await flush()
+    assert.equal(clicked, true, 'an outside click must still activate the element it lands on')
+    assert.equal(event.defaultPrevented, false)
+    assert.equal(event.propagationStopped, false)
+    assertIndicator(harness.renderer.tree, {
+      state: 'active',
+      tone: 'success',
+      label: 'Portal active',
+    })
+    assert.equal(
+      harness.document.listenerCount(),
+      0,
+      'an outside click should remove document listeners',
+    )
+
+    await clickIndicator(harness)
+    assert.equal(harness.document.listenerCount(), 3)
+    assert.equal(harness.renderer.unmountComponent(harness.indicator.component), true)
+    assert.equal(
+      harness.document.listenerCount(),
+      0,
+      'unmounting an open indicator should remove document listeners',
+    )
+    assert.equal(
+      harness.calls.length,
+      callsAfterOpen,
+      'opening, closing and dismissal should make no request',
+    )
+    assert.ok(harness.calls.every((call) => call.url === '/api/dsh-portal/status'))
   } finally {
     harness.restore()
   }
@@ -2205,11 +2814,13 @@ test('renders the indicator as an accessible toggle without touching the Setting
     assert.equal(toggle.props['aria-expanded'], 'false')
     assert.equal(toggle.props['aria-label'], 'Portal not configured')
     assert.equal(typeof toggle.props['aria-controls'], 'string')
+    assert.equal(toggle.props['aria-haspopup'], 'dialog')
     assert.equal(
       textOf(find(toggle, hasClass('dsh-portal-indicator-label'))),
       'Portal not configured',
     )
-    assert.equal(find(tree, hasClass('dsh-portal-indicator-details')), null)
+    assert.equal(find(tree, hasClass('dsh-portal-indicator-dialog')), null)
+    assert.equal(find(tree, isPortalBoundary), null)
     assert.equal(findAll(tree, (element) => element.type === 'a').length, 0)
   } finally {
     harness.restore()
@@ -2222,9 +2833,13 @@ test('renders the indicator as an accessible toggle without touching the Setting
   assert.doesNotMatch(source, /window\.open/)
   assert.doesNotMatch(source, /location\./)
   assert.doesNotMatch(source, /history\./)
+  assert.doesNotMatch(source, /useDocumentPortal\s*\(/, 'the popup must not call the newer hook')
+  assert.match(source, /require\(['"]react-dom['"]\)/)
+  assert.match(source, /createPortal\s*\(/)
+  assert.doesNotMatch(source, /useDismissOnOutsidePointer/)
 })
 
-test('maps every indicator tone to a host theme token and styles the toggle and details with theme tokens', () => {
+test('maps every indicator tone to a host theme token and styles the dialog like the host menu', () => {
   const tones = {
     neutral: '--dsw-alias-label-tertiary',
     success: '--dsw-alias-state-success-primary',
@@ -2242,10 +2857,57 @@ test('maps every indicator tone to a host theme token and styles the toggle and 
     /\.dsh-portal-indicator-toggle:focus-visible\s*\{[^}]*--dsw-alias-state-business-primary/,
   )
   assert.match(source, /\.dsh-portal-indicator-toggle\s*\{[^}]*flex: 1 1 100%/)
-  assert.match(source, /\.dsh-portal-indicator-details\s*\{[^}]*--dsw-alias-label-tertiary/)
+  const dialogRule = source.match(/\.dsh-portal-indicator-dialog\s*\{([^}]*)\}/)
+  assert.ok(dialogRule, 'the popup dialog rule should exist')
+  const dialogStyle = dialogRule[1]
+  for (const declaration of [
+    /position:\s*fixed;/,
+    /z-index:\s*1100;/,
+    /box-sizing:\s*border-box;/,
+    /width:\s*max-content;/,
+    /min-width:\s*min\(300px,\s*calc\(100vw - 24px\)\);/,
+    /max-width:\s*min\(440px,\s*calc\(100vw - 24px\)\);/,
+    /padding:\s*16px;/,
+    /border:\s*0;/,
+    /border-radius:\s*var\(--dsw-radius-lg\);/,
+    /background:\s*var\(--dsw-specific-menu\);/,
+    /backdrop-filter:\s*var\(--dsw-menu-backdrop-filter\);/,
+    /--dsw-elevation-stroke-color:\s*var\(--dsw-alias-border-l1\);/,
+    /box-shadow:\s*var\(--dsw-elevation-prominent\);/,
+    /font-size:\s*12px;/,
+    /line-height:\s*18px;/,
+    /color:\s*var\(--dsw-alias-label-secondary\);/,
+    /max-height:\s*calc\(100dvh - 12px - max\(12px,\s*var\(--dsh-frame-overlay-top,\s*12px\)\)\);/,
+    /overflow-x:\s*hidden;/,
+    /overflow-y:\s*auto;/,
+    /--dsh-scrollbar-thumb:\s*var\(--dsw-alias-scrollbar-bg-l2\);/,
+    /--dsh-scrollbar-thumb-hover:\s*var\(--dsw-alias-scrollbar-hover-l2\);/,
+    /position-area:\s*none;/,
+    /top:\s*max\(12px,\s*var\(--dsh-frame-overlay-top,\s*12px\)\);/,
+    /bottom:\s*calc\(anchor\(top\) \+ 8px\);/,
+    /left:\s*anchor\(left\);/,
+    /right:\s*12px;/,
+    /position-try-fallbacks:\s*--dsh-portal-stat-window,\s*--dsh-portal-stat-opposite,\s*--dsh-portal-stat-wide-opposite,\s*--dsh-portal-stat-tall,\s*--dsh-portal-stat-viewport;/,
+  ]) {
+    assert.match(dialogStyle, declaration, `the popup dialog style is missing ${declaration}`)
+  }
+  for (const fallback of ['window', 'opposite', 'wide-opposite', 'tall', 'viewport']) {
+    assert.match(source, new RegExp(`@position-try --dsh-portal-stat-${fallback}\\s*\\{`))
+  }
+  assert.match(source, /\.dsh-portal-indicator-heading\s*\{[^}]*justify-content:\s*space-between/)
+  assert.match(source, /\.dsh-portal-indicator-heading\s*\{[^}]*--dsw-alias-label-primary/)
+  assert.match(
+    source,
+    /\.dsh-portal-indicator-rule\s*\{[^}]*border-top:\s*0\.5px solid var\(--dsw-alias-border-l2\)/,
+  )
+  assert.match(
+    source,
+    /\.dsh-portal-indicator-stale,\s*\.dsh-portal-indicator-message\s*\{[^}]*--dsw-alias-label-tertiary/,
+  )
   assert.match(source, /\.dsh-portal-indicator-target\s*\{[^}]*--dsw-alias-label-secondary/)
   assert.match(source, /\.dsh-portal-indicator-listener-state\s*\{[^}]*--dsw-alias-label-tertiary/)
-  assert.doesNotMatch(source, /dsh-portal-indicator-detail(?!s)/)
+  assert.doesNotMatch(source, /dsh-portal-indicator-details/)
+  assert.doesNotMatch(source, /\.dsh-portal-indicator-dialog\s*\{[^}]*flex-basis:\s*100%/)
 })
 
 test('enters edit mode with a loading state and renders the labelled listener form', async () => {
@@ -3374,8 +4036,13 @@ test('keeps the restarting state when a second save starts while a read is in fl
 
 test('adds every editor string to the English dictionary and renders the form through the injected translator', async () => {
   const definitions = await loadClient()
+  const renderer = createRenderer()
   const plugin = /** @type {{ apply: (ctx: object) => void }} */ (
-    definitions[0].factory(() => ({ createElement }))
+    definitions[0].factory((specifier) => {
+      if (specifier === 'react') return renderer.react
+      if (specifier === 'react-dom') return renderer.reactDom
+      throw new Error(`unexpected client module ${specifier}`)
+    })
   )
   const fake = createFakeContext()
   plugin.apply(fake.ctx)

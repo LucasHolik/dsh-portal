@@ -35,3 +35,7 @@ Let the owner change the plugin's listener configuration from the Portal listene
 ## Phase 7: Composer status line (done)
 
 At the owner's request of 2026-12-19, reduce the indicator beneath the chat composer to its status light and state label, and let a click reveal the listener count and each listener's address and port from the shared status reading. Done when the interaction is accessible, adds no request or configuration change, reports each state honestly, and the user-facing documentation and tests describe the new presentation.
+
+## Phase 7 follow-up: Listener details popup (done)
+
+At the owner's clarification of 2026-12-19, open the listener count and endpoints in a floating document-level popup anchored above the composer status line, like the context percentage statistics dialog, rather than expanding the details inline below the line. Done when the popup is accessible, dismisses on Escape and outside interaction, replaces the inline disclosure, and adds no request or configuration change.

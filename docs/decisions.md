@@ -2,7 +2,7 @@
 
 ## Open
 
-None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix. The Phase 7 presentation choice was given directly by the owner on 2026-12-19 and is closed as D-031 below.
+None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix. The Phase 7 presentation choice and its popup clarification were given directly by the owner on 2026-12-19 and are closed as D-031 and D-032 below.
 
 ## Closed
 
@@ -27,6 +27,30 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 **Decided by**: the user, 2026-12-19, by direct request.
 
 **Status**: decided; implemented in Phase 7, Part 1 and approved by the independent reviewer. D-026's states, status store, shared polling and no-navigation rule still stand; its always-visible detail text and non-interactive presentation are superseded.
+
+**Superseded for layout and disclosure by**: D-032 (2026-12-19). The label-only collapsed line, existing states, shared status store, polling and no-navigation rule still stand; the inline details region does not.
+
+### D-032. Should the listener details expand inline or open in a popup like the statistics control?
+
+**Question**: when the owner activates the composer status line, should the listener count and endpoints appear in an inline details region below it or in a floating popup like the context percentage control?
+
+**Context**: D-031 implemented an accessible inline disclosure, but the owner clarified on 2026-12-19 that the details should open as a popup like the DSH statistics dialog that appears when the context percentage is clicked. The installed statistics dialog uses a document-body portal, a non-modal dialog role, CSS anchor positioning above its trigger, viewport fallbacks and outside-pointer and Escape dismissal. The declared `0.2.2-rc.5` floor does not provide the newer `useDocumentPortal` standard prop, while its own statistics dialog uses `createPortal` from the shared `react-dom` module. The plugin needs one mechanism that works across the supported range without adding a runtime dependency.
+
+**Options**:
+
+- A. Replace the inline region with a non-modal dialog portaled to `document.body` using `createPortal` from the shared `react-dom` module, anchored above the status line with the same approach and surface as the statistics popup. Keep the existing content, honesty, status store and no-navigation rule, and dismiss on a second activation, Escape and outside pointer or click.
+- B. Keep the inline details region from D-031. It meets the earlier request but not the owner's clarification and pushes the composer layout when opened.
+- C. Depend only on the host's `useDocumentPortal` prop. It gives a clean portal on current DSH, but the declared floor has no such prop and would show no details at all.
+
+**Recommendation**: A. It matches the requested host control's look and behaviour, avoids layout expansion, and uses a shared baseline module that the declared floor already uses for its own statistics popup.
+
+**Choice**: A. Activating the status line opens a floating, trigger-anchored `role="dialog"` popup rendered into the application document body with `createPortal` from the shared `react-dom` module. The existing listener count, endpoint and state content moves into it unchanged. The popup follows the statistics dialog's surface and CSS anchor placement, closes on a second activation, Escape and an outside pointer or click without swallowing the outside activation, and releases its document listeners. The status line keeps only its light and bold label, stays a native button, and handles Enter and Space explicitly with the repeat guard. The trigger stays mounted and focused across opening and closing.
+
+**Reason**: The owner identified the host statistics popup as the intended interaction. Portalling avoids the dock's in-flow expansion, and the shared `react-dom` baseline preserves the declared 0.2.2-rc.5 compatibility that the optional `useDocumentPortal` prop does not.
+
+**Decided by**: the user, 2026-12-19, by clarifying the requested interaction.
+
+**Status**: decided; implemented in the Phase 7 follow-up, Part 2 and approved by the independent reviewer after re-review. The reviewer's findings on floor compatibility, Enter auto-repeat and the missing focus regression test were fixed.
 
 ### D-030. Which GitHub security features and main-branch protections should the repository use?
 
