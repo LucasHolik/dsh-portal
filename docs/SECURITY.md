@@ -4,6 +4,23 @@ This guide is for the person who installs and operates dsh-portal. It explains w
 
 The short version: the listener is the security boundary. A client that can reach a listener and use the GUI holds owner-level access to the machine. The plugin does not add a login screen, and it does not make an unsafe network safe.
 
+## Reporting a vulnerability
+
+Please report suspected vulnerabilities in dsh-portal privately. Do not open a public issue, discussion or pull request containing vulnerability details.
+
+Use GitHub's private vulnerability reporting: open the repository's **Security** tab, select **Advisories**, then **Report a vulnerability** (direct link: <https://github.com/LucasHolik/dsh-portal/security/advisories/new>). The report remains private between you and the maintainer while it is discussed.
+
+Include:
+
+- the affected release or commit and the DeepSeek Harness version;
+- the listener setup, including whether it uses loopback with `tailscale serve`, tailnet, LAN or TLS and whether an `allow` list is configured;
+- the expected impact and the smallest reproduction you can provide;
+- any mitigation you have identified.
+
+Never include a DeepSeek Harness launch token, an owner cookie, a TLS private key or any other live credential. Redact credentials from configuration, logs and screenshots; describe where the credential is exposed instead.
+
+If private vulnerability reporting is unavailable, open a public issue asking for a private reporting channel. Do not put vulnerability details in that issue.
+
 ## Threat model
 
 ### What a client that reaches a listener can do

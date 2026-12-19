@@ -6,6 +6,30 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 ## Closed
 
+### D-030. Which GitHub security features and main-branch protections should the repository use?
+
+**Question**: should the repository adopt every `gh-secure` default, enable only selected hosted security features, and which main-branch rules should apply?
+
+**Context**: on 2026-12-19 the repository was public, with base secret scanning and secret scanning push protection already enabled. Private vulnerability reporting, Dependabot alerts, Dependabot security updates and CodeQL default setup were disabled, and `main` had neither legacy branch protection nor active rulesets. `gh-secure`'s legacy branch-protection baseline requests one approving review, blocks force pushes and deletions and requires conversation resolution, but deliberately sets `required_status_checks` to null and `enforce_admins` to false. It therefore does not require the existing CI and Compatibility checks. The repository has one maintainer, who authors its pull requests, and GitHub does not permit an author to approve their own pull request. `user-scripts/release.mjs` commits `Release X.Y.Z` and pushes `main` directly, so a ruleset without an administrator bypass would break the documented release path. The workflows expose five CI checks and two blocking Compatibility checks; the out-of-range DSH probe is explicitly non-blocking.
+
+**Options**:
+
+- A. Enable the four missing features and add one active ruleset for `main`: require a pull request with zero required approvals and resolved review threads, require all five CI checks and both blocking Compatibility checks from GitHub Actions with the branch up to date, block deletions and force pushes, and allow only the repository administrator role to bypass so the release helper continues to work.
+- B. Follow `gh-secure`'s `--yes` path. It would leave CI unrequired and use legacy branch protection with an implicit administrator bypass, so it does not fit the release and review model.
+- C. Enable no settings and keep the repository unconfigured. Least work, but leaves public reporting and automated scanning unused.
+
+**Recommendation**: A. It fills the public-repository reporting and scanning gaps, makes the existing blocking checks actual merge gates and records the one necessary bypass explicitly.
+
+**Choice**: A. Enable private vulnerability reporting, Dependabot alerts, Dependabot security updates and CodeQL default setup. Create the active `Protect main` ruleset (id `29995019`) with the rules above and a `RepositoryRole` administrator bypass. Add a private-reporting section to `docs/SECURITY.md`. Do not add CodeQL alert enforcement, linear history, signed commits or organisation-level policy from this decision. The initial one-approval requirement was corrected to zero because the sole maintainer cannot approve their own pull requests; the other rules stand.
+
+**Reason**: These features protect a small public JavaScript project without runtime dependencies; CodeQL covers the code and workflows while private reporting gives external reporters a safe route. Making the seven blocking checks required gives the ruleset real technical enforcement. Leaving approvals at zero lets the sole maintainer merge their own passing pull requests without a self-approval that GitHub forbids. The administrator bypass is a deliberate compromise for the direct-to-main release helper, not an accidental gap: ordinary contributors still need a pull request, resolved conversations and current passing checks.
+
+**Decided by**: the user, 2026-12-19, by approving the recommended features and tailored ruleset after the review.
+
+**Amended**: the active ruleset initially required one approving review. The user pointed out that GitHub forbids authors from approving their own pull requests, which blocked the sole maintainer's own pull request. The ruleset now requires zero approvals. The pull request requirement, resolved review threads, seven required checks, up-to-date branch requirement, deletion and force-push blocks, and administrator bypass are unchanged.
+
+**Status**: decided and amended; the four hosted features and ruleset are active on the repository. The reporting section and this record are on the `security-baseline` branch for review.
+
 ### D-029. How should the Compatibility workflow prove listener editing when pnpm is absent?
 
 **Question**: should the Compatibility workflow keep using the no-pnpm insert fallback, install pnpm so the plugin uses the bundle path, or drop the edit checks when the fallback is used?
