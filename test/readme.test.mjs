@@ -374,7 +374,7 @@ test('keeps the registry install primary and scoped, with the tarball as an alte
 
   const registryCommandAt = installSection.indexOf(`dsh plugin --profile desktop add ${scopedName}`)
   const tarballCommandAt = installSection.indexOf(
-    'dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.3.0.tgz',
+    'dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.4.0.tgz',
   )
   assert.notEqual(registryCommandAt, -1, 'the README has no registry install command')
   assert.notEqual(tarballCommandAt, -1, 'the README has no tarball install command')
@@ -407,6 +407,29 @@ test('keeps the registry install primary and scoped, with the tarball as an alte
     readme,
     /The distribution name is `@lucasholik\/dsh-portal`/,
     'the README does not state the distribution name',
+  )
+
+  const exactVersionAt = installSection.indexOf(
+    `dsh plugin --profile desktop add ${scopedName}@0.4.0`,
+  )
+  assert.notEqual(
+    exactVersionAt,
+    -1,
+    'the README has no exact-version install command for the published release',
+  )
+  assert.ok(
+    registryCommandAt < exactVersionAt,
+    'the README does not offer the exact-version install after the plain registry install',
+  )
+  assert.match(
+    flat(installSection),
+    /Immediately after a new release is published, pnpm's minimum release age may keep an unversioned install on the previous version\./,
+    'the README does not explain why an unversioned install can resolve the previous release',
+  )
+  assert.match(
+    flat(installSection),
+    /To install the new release straight away, name its exact version, for example `dsh plugin --profile desktop add @lucasholik\/dsh-portal@0\.4\.0`\./,
+    'the README does not show how to install the published version straight away',
   )
 })
 
@@ -499,7 +522,7 @@ test('records the extended smoke summary, the manual check and the served indica
   )
 })
 
-test('documents 0.4.0 as the next release while the published tarball example stays at 0.3.0', () => {
+test('documents 0.4.0 as the current release with the published tarball example', () => {
   const prose = flat(readme)
 
   assert.ok(
@@ -507,8 +530,12 @@ test('documents 0.4.0 as the next release while the published tarball example st
     'the README no longer records the first public release',
   )
   assert.ok(
-    prose.includes('The next release is `0.4.0`, cut by the owner from `main`'),
-    'the README does not record 0.4.0 as the next release',
+    prose.includes('The current published release is `0.4.0`'),
+    'the README does not record 0.4.0 as the current published release',
+  )
+  assert.ok(
+    prose.includes('The current release is `0.4.0`, published on 2026-12-20'),
+    'the README does not record 0.4.0 as the current release with its publication date',
   )
   assert.ok(
     prose.includes('user-scripts/release.sh 0.4.0'),
@@ -519,12 +546,17 @@ test('documents 0.4.0 as the next release while the published tarball example st
     'the Windows release helper example does not use 0.4.0',
   )
   assert.ok(
-    prose.includes('lucasholik-dsh-portal-0.3.0.tgz'),
-    'the published tarball example no longer uses 0.3.0',
+    prose.includes('lucasholik-dsh-portal-0.4.0.tgz'),
+    'the published tarball example does not use 0.4.0',
   )
   assert.doesNotMatch(
     readme,
-    /lucasholik-dsh-portal-0\.4\.0\.tgz/,
-    'the tarball example claims a 0.4.0 package that has not been published',
+    /lucasholik-dsh-portal-0\.3\.0\.tgz/,
+    'the tarball example still uses the previous release',
+  )
+  assert.doesNotMatch(
+    prose,
+    /The next release is `0\.4\.0`/,
+    'the README still records 0.4.0 as a future release',
   )
 })

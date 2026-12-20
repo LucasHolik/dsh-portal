@@ -6,7 +6,7 @@ dsh-portal serves the DeepSeek Harness Web GUI that is already running on the ho
 
 ## Status
 
-The current published release is `0.3.0`. The next release is `0.4.0`, cut by the owner from `main`; it adds listener editing, the configuration route and the composer presence indicator. The declared DSH range is `>=0.2.2-rc.5 <0.4.0`, tested on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`.
+The current published release is `0.4.0`. It adds listener editing, the configuration route and the composer presence indicator. The declared DSH range is `>=0.2.2-rc.5 <0.4.0`, tested on `0.2.2-rc.5`, `0.2.3-alpha.4` and `0.3.0-rc.2`.
 
 ## Features
 
@@ -61,7 +61,9 @@ dsh plugin --profile desktop add @lucasholik/dsh-portal
 
 Use another profile name if you boot a different one, for example `dsh plugin --profile portal add @lucasholik/dsh-portal` after bootstrapping `portal`. The install downloads the package into the profile, adds `@lucasholik/dsh-portal` to `dsh.profile.bundles` in `$DSH_HOME/profiles/<name>/package.json`, and makes the bundle available in the plugin manager with its exported title, description, detail page and icon.
 
-The registry is the primary install path once the package has been published. If the registry lookup does not resolve the name yet, the packed tarball or the checkout path installs the same bundle. Pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.3.0.tgz`.
+The registry is the primary install path once the package has been published. If the registry lookup does not resolve the name yet, the packed tarball or the checkout path installs the same bundle. Pass a checkout directory or the packed tarball by path instead, for example `dsh plugin --profile portal add /path/to/lucasholik-dsh-portal-0.4.0.tgz`.
+
+Immediately after a new release is published, pnpm's minimum release age may keep an unversioned install on the previous version. To install the new release straight away, name its exact version, for example `dsh plugin --profile desktop add @lucasholik/dsh-portal@0.4.0`.
 
 If `dsh` is not on `PATH`, call the executable by its full path. On macOS the desktop app bundles it at:
 
@@ -208,7 +210,7 @@ There is no build step (D-001). `user-scripts/build.sh` stays a placeholder, and
 
 ## Versioning and releases
 
-The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch. The first public release was `0.3.0`. The next release is `0.4.0`, cut by the owner from `main`.
+The distribution name is `@lucasholik/dsh-portal`. Each release is published to npm under that name, and the package version is independent of the DeepSeek Harness version it supports. Releases are cut from `main`, tagged `vX.Y.Z` and given a GitHub Release. A release is never cut from another branch. The first public release was `0.3.0`. The current release is `0.4.0`, published on 2026-12-20.
 
 The package follows semver with reduced promises while it remains `0.x`. A patch release fixes a bug, a documentation error or a packaging mistake without changing the configuration shape, the listener behaviour or the declared DSH range. A minor release may change behaviour or the configuration shape. A major release is reserved for a stable plugin interface and DSH contract. `engines.dsh` moves with the code, not with the package version, and a release that changes the range is at least a minor release.
 

@@ -30,7 +30,7 @@ Keep the tested 0.2.2-rc.5 floor while adding the newer Host contract (the token
 
 ## Phase 6: Listener editing and portal presence (done)
 
-Let the owner change the plugin's listener configuration from the Portal listeners settings page through the Host configuration editor, without editing the profile patch by hand, and show beneath the composer in the main chat whether the portal is active. Done when the settings page can add, change and remove listeners, including allowlists and TLS paths, with validation, clear save and restart feedback, safe failure handling and no bypass of the owner authentication or Host/Origin fence; the chat indicator reports the portal state from the shared token-free status route without duplicate polling; the declared compatibility range still holds or a narrower one is approved; the security guide, README, architecture, decisions and tests are updated; and the owner has approved the release version. The owner answered the Phase 6 decisions on 2026-12-15 and chose `0.4.0`. Phase 6 is complete and merged in pull request #8; a follow-up fixed the Compatibility gate, and `0.4.0` is prepared for the owner to cut and publish.
+Let the owner change the plugin's listener configuration from the Portal listeners settings page through the Host configuration editor, without editing the profile patch by hand, and show beneath the composer in the main chat whether the portal is active. Done when the settings page can add, change and remove listeners, including allowlists and TLS paths, with validation, clear save and restart feedback, safe failure handling and no bypass of the owner authentication or Host/Origin fence; the chat indicator reports the portal state from the shared token-free status route without duplicate polling; the declared compatibility range still holds or a narrower one is approved; the security guide, README, architecture, decisions and tests are updated; and the owner has approved the release version. The owner answered the Phase 6 decisions on 2026-12-15 and chose `0.4.0`. Phase 6 is complete and merged in pull request #8; a follow-up fixed the Compatibility gate, and the owner cut and published `0.4.0` as `d94e235` with tag `v0.4.0` on 2026-12-20.
 
 ## Phase 7: Composer status line (done)
 
@@ -39,3 +39,7 @@ At the owner's request of 2026-12-19, reduce the indicator beneath the chat comp
 ## Phase 7 follow-up: Listener details popup (done)
 
 At the owner's clarification of 2026-12-19, open the listener count and endpoints in a floating document-level popup anchored above the composer status line, like the context percentage statistics dialog, rather than expanding the details inline below the line. Done when the popup is accessible, dismisses on Escape and outside interaction, replaces the inline disclosure, and adds no request or configuration change.
+
+## Post-release: Document 0.4.0 (done)
+
+Record `0.4.0` as the published release in the README, detail page, release guide, decisions and completed plan, including the post-publish pnpm release-age behaviour and the verified fresh-install evidence. Done when the release documents and their assertions pass all gates; no next phase is planned.

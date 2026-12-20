@@ -271,15 +271,22 @@ test('the security guide describes the configuration route boundary and its limi
   }
 })
 
-test('the detail page records the next 0.4.0 release and the higher-layer override behaviour', () => {
+test('the detail page records the published 0.4.0 release and the higher-layer override behaviour', () => {
   const prose = flat(detail)
 
   for (const phrase of [
     'The first public release was `0.3.0`',
-    'the next release is `0.4.0`, cut by the owner from `main`',
+    'the current release is `0.4.0`, published on 2026-12-20',
+    "Immediately after a new release is published, pnpm's minimum release age may keep an unversioned install on the previous version; name the exact version to install `0.4.0` straight away",
     'A higher-layer override or a concurrent edit is refused with its own result',
     'on DSH 0.3.0-rc.2 a home-patch override may be updated in that home patch, while the older releases reject the override',
   ]) {
     assert.ok(prose.includes(phrase), `the detail page no longer says: ${phrase}`)
   }
+
+  assert.doesNotMatch(
+    prose,
+    /the next release is `0\.4\.0`/,
+    'the detail page still records 0.4.0 as a future release',
+  )
 })
