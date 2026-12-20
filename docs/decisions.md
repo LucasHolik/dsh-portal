@@ -2,9 +2,55 @@
 
 ## Open
 
-None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix.
+None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12-15 and are closed below. D-029 was closed by the owner's instruction of 2026-12-16 to carry out the post-merge CI fix. The Phase 7 presentation choice and its popup clarification were given directly by the owner on 2026-12-19 and are closed as D-031 and D-032 below.
 
 ## Closed
+
+### D-031. What should the composer status line show, and what should clicking it reveal?
+
+**Question**: should the indicator beneath the chat composer keep its always-visible detail text, and if clicking the line reveals more, what should it show?
+
+**Context**: D-026 chose a compact, non-interactive indicator with a short label and always-visible detail containing listener counts and a pointer to Settings. The owner asked on 2026-12-19 for the line to show only the status light and its state label, with a click revealing how many listeners there are and which addresses they use. The shared status snapshot already contains each listener's address, port and state, so the details can be local presentation without another request, a route or a Host change. D-026's evidence also records that no documented client API opens Settings.
+
+**Options**:
+
+- A. Keep the status light, the existing bold state label and every existing state and tone, but remove the always-visible detail, counts, pointer and title. Make the line an accessible disclosure: activating it with a pointer, Enter or Space toggles a local details region containing the listener count, each endpoint and its state. It still never opens Settings or navigates.
+- B. Keep the text-only indicator and show the listener addresses only in its tooltip. This loses keyboard and touch access to the information and retains an always-visible hover hint.
+- C. Make the line a link to Settings. No documented client API opens Settings, so this would require DOM access or a new extension.
+
+**Recommendation**: A. It gives the owner the requested clean line, exposes the count and addresses to clients that use a pointer, keyboard or touch, and reuses the existing snapshot without inventing navigation.
+
+**Choice**: A. The collapsed line shows only the status light and its existing bold state label. Activating the line with a pointer, Enter or Space toggles a details region with the listener count, each listener's address and port, and its state. No reading, loading or restarting is described as a zero count or a current list; a stale reading stays labelled as last-good. Expanding makes no request, opens no Settings page and changes no configuration.
+
+**Reason**: The owner asked for a quieter line and an explicit way to inspect listeners. The existing shared status snapshot already holds the requested facts, so the change stays in the client and avoids a second transport or undocumented navigation.
+
+**Decided by**: the user, 2026-12-19, by direct request.
+
+**Status**: decided; implemented in Phase 7, Part 1 and approved by the independent reviewer. D-026's states, status store, shared polling and no-navigation rule still stand; its always-visible detail text and non-interactive presentation are superseded.
+
+**Superseded for layout and disclosure by**: D-032 (2026-12-19). The label-only collapsed line, existing states, shared status store, polling and no-navigation rule still stand; the inline details region does not.
+
+### D-032. Should the listener details expand inline or open in a popup like the statistics control?
+
+**Question**: when the owner activates the composer status line, should the listener count and endpoints appear in an inline details region below it or in a floating popup like the context percentage control?
+
+**Context**: D-031 implemented an accessible inline disclosure, but the owner clarified on 2026-12-19 that the details should open as a popup like the DSH statistics dialog that appears when the context percentage is clicked. The installed statistics dialog uses a document-body portal, a non-modal dialog role, CSS anchor positioning above its trigger, viewport fallbacks and outside-pointer and Escape dismissal. The declared `0.2.2-rc.5` floor does not provide the newer `useDocumentPortal` standard prop, while its own statistics dialog uses `createPortal` from the shared `react-dom` module. The plugin needs one mechanism that works across the supported range without adding a runtime dependency.
+
+**Options**:
+
+- A. Replace the inline region with a non-modal dialog portaled to `document.body` using `createPortal` from the shared `react-dom` module, anchored above the status line with the same approach and surface as the statistics popup. Keep the existing content, honesty, status store and no-navigation rule, and dismiss on a second activation, Escape and outside pointer or click.
+- B. Keep the inline details region from D-031. It meets the earlier request but not the owner's clarification and pushes the composer layout when opened.
+- C. Depend only on the host's `useDocumentPortal` prop. It gives a clean portal on current DSH, but the declared floor has no such prop and would show no details at all.
+
+**Recommendation**: A. It matches the requested host control's look and behaviour, avoids layout expansion, and uses a shared baseline module that the declared floor already uses for its own statistics popup.
+
+**Choice**: A. Activating the status line opens a floating, trigger-anchored `role="dialog"` popup rendered into the application document body with `createPortal` from the shared `react-dom` module. The existing listener count, endpoint and state content moves into it unchanged. The popup follows the statistics dialog's surface and CSS anchor placement, closes on a second activation, Escape and an outside pointer or click without swallowing the outside activation, and releases its document listeners. The status line keeps only its light and bold label, stays a native button, and handles Enter and Space explicitly with the repeat guard. The trigger stays mounted and focused across opening and closing.
+
+**Reason**: The owner identified the host statistics popup as the intended interaction. Portalling avoids the dock's in-flow expansion, and the shared `react-dom` baseline preserves the declared 0.2.2-rc.5 compatibility that the optional `useDocumentPortal` prop does not.
+
+**Decided by**: the user, 2026-12-19, by clarifying the requested interaction.
+
+**Status**: decided; implemented in the Phase 7 follow-up, Part 2 and approved by the independent reviewer after re-review. The reviewer's findings on floor compatibility, Enter auto-repeat and the missing focus regression test were fixed.
 
 ### D-030. Which GitHub security features and main-branch protections should the repository use?
 
@@ -141,6 +187,8 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 **Decided by**: the user, 2026-12-15.
 
 **Status**: decided; implemented in Phase 6 Parts 2 and 4. The non-interactive indicator registers at order 2 in `conversation.composer.dock`, covers every listed state and shares the status store. Part 4 found the client module in the served boot graph and its served output containing the `conversation.composer.dock` and `settings.section` registrations on all three releases, with the served conversation module declaring the slot; the rendered appearance was not checked because no browser control was available and remains for the owner's visual check.
+
+**Superseded for presentation and interactivity by**: D-031 (2026-12-19). The existing states, shared status store, polling and no-navigation rule still stand; the always-visible detail text and non-interactive presentation do not.
 
 ### D-027. Should the declared DSH compatibility range change for these features?
 

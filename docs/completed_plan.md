@@ -195,3 +195,31 @@ Verification outcome:
 - Release evidence: `package.json` is still `0.3.0` and no `v0.4.0` tag or publish exists. Pull request #9 from `phase-6-followup` is open for the owner; no agent merges, tags or publishes.
 
 Carried forward: the owner merges the follow-up pull request, checks that `CI` and `Compatibility` are green on `main`, performs the visual check of the Settings form and composer indicator in light and dark themes at 390 px, then cuts and publishes `0.4.0` with `user-scripts/release.sh 0.4.0` followed by `npm publish --access public` as described in `docs/RELEASING.md`. After the registry verification succeeds, the README should record `0.4.0` as the current release and move the packed tarball example to `0.4.0`, as was done for `0.3.0`. The manual `insert:` row remains a development install: it has no plugin manager card and its `config` must be changed in the profile patch by hand. E-003, E-014, E-017 and E-019 remain not handled; E-035, E-036 and E-040 remain operational notes; E-065 remains recorded. Supporting the DSH 0.4 line still needs a new decision and matrix.
+
+## Phase 7: Composer status line
+
+Built on `phase-7-composer-status-line` in one reviewed part, at the owner's request of 2026-12-19. The indicator beneath the chat composer now shows only its status light and existing bold state label when collapsed. Its semantic button toggles a local details region with the listener count, each listener's address and port (bracketing IPv6) and its state. It makes no request of its own, never opens Settings and changes no configuration. The details honestly distinguish loading or unavailable from zero listeners and restarting, and a failed refresh keeps the last-good list only under the stale wording. D-031 records the presentation change and supersedes D-026's always-visible detail and non-interactive presentation; the existing states, shared status store, polling and no-navigation rule still stand. E-062 to E-064 are updated for the new presentation, and E-067 records keyboard auto-repeat as an unhandled low-impact edge case discovered by the reviewer.
+
+Key decision:
+
+- D-031: the collapsed line shows only the status light and existing state label. A pointer click or Enter or Space toggles a details region with the listener count, endpoints and states; it makes no request, opens no Settings page and changes no configuration. No reading is presented as zero or as current while loading, unavailable or restarting, and a stale last-good snapshot keeps its stale wording.
+
+Verification outcome:
+
+- Default suite after Part 1: `npm test` runs 363 tests, 362 pass, 0 fail and 1 opt-in end-to-end skip, on macOS arm64 (Darwin 27.2.0) with Node v26.12.1. `npm run lint` is clean over 54 files, `npm run format:check` over 53 files, `npm run typecheck` is the D-001 placeholder, and `git diff --check` is clean.
+- The fresh reviewer approved the part after reading the diff and re-running the gates. The rendered appearance was not checked in a browser in this session and remains for the owner's visual check in light and dark themes.
+
+## Phase 7 follow-up: Listener details popup
+
+At the owner's clarification of 2026-12-19, the status-line details are a floating popup like the DSH context percentage statistics dialog, not an inline expansion. This one reviewed part replaces D-031's inline details region with a non-modal dialog portalled into the document body through `createPortal` from the shared `react-dom` module. The collapsed line still shows only the status light and bold state label; the trigger remains a native button and reopening, closing or changing status makes no request, opens no Settings page and changes no configuration. The popup carries the listener count, each endpoint and its state, and the same honest loading, unavailable, restarting and stale wording as Part 1. It is anchored above the trigger with the host dialog's CSS anchor placement and viewport fallbacks, scrolls internally when tall, and closes on a second activation, Escape or an outside pointer or click without swallowing the outside activation. The trigger stays mounted and focused while the popup opens and closes. D-032 records this presentation choice and supersedes D-031's inline detail layout; the states and shared status store still stand.
+
+The first review returned changes required. It found that the declared `0.2.2-rc.5` floor has no `useDocumentPortal` standard prop, that holding Enter could still repeat through native button clicks, and that the trigger-remount fix had no regression test. The revised part uses the shared `react-dom` portal baseline on every release, explicitly suppresses repeated Enter and Space activation, and reconciles fake host nodes so the focus test fails if the old root-versus-Fragment switch returns. A second fresh reviewer approved it and verified those three fixes. E-068 records the floor's missing optional portal prop as handled by `createPortal`; E-069 records, as not handled and low impact, that a keyboard-opened Portal popup can coexist with an already-open DSH statistics dialog because its native click is suppressed.
+
+Key decision:
+
+- D-032: activating the composer status line opens its existing listener count, endpoints and states in a floating, trigger-anchored, document-body `role="dialog"` popup built like the host statistics control. It uses the shared `react-dom` `createPortal` baseline instead of the newer optional `useDocumentPortal` prop, so the popup works on the declared floor.
+
+Verification outcome:
+
+- Default suite after Part 2: `npm test` runs 366 tests, 365 pass, 0 fail and 1 opt-in end-to-end skip, on macOS arm64 with Node v26.12.1. `npm run lint` is clean over 54 files, `npm run format:check` over 53 files, `npm run typecheck` is the D-001 placeholder, and `git diff --check` is clean.
+- The second fresh reviewer re-ran all gates and approved. They confirmed that `0.2.2-rc.5` seeds `react-dom` in its platform modules and its own statistics popup uses `createPortal`, that the keyboard test fails if the repeat guard or its ordering is removed, and that the trigger-preservation test fails if the old root-versus-Fragment return switch returns. The rendered appearance was not checked in a browser in this session and remains for the owner's visual check.

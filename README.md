@@ -17,7 +17,7 @@ The current published release is `0.3.0`. The next release is `0.4.0`, cut by th
 - Retries a listener that cannot bind, using exponential back-off from 1 s to a 30 s cap, and keeps the Host running when a listener fails permanently.
 - Checks the DSH Host contract at activation and rejects a listener that targets the Host origin.
 - Supports a per-listener source-address allowlist of IPv4 and IPv6 literals and CIDRs.
-- Provides a Settings > Portal listeners page for state, last errors, allowlists and explicit listener editing. The same status reading drives a compact, non-interactive indicator beneath the chat composer that reports loading, active, partly active, unavailable, not configured, status unavailable and restarting.
+- Provides a Settings > Portal listeners page for state, last errors, allowlists and explicit listener editing. The same status reading drives a compact indicator beneath the chat composer: collapsed, it shows only a status light and state label for loading, active, partly active, unavailable, not configured, status unavailable and restarting; activating it opens a floating popup with the listener count, addresses and states.
 
 ## Requirements
 
@@ -163,7 +163,7 @@ Every changed configuration restarts the plugin; the form shows that restart and
 
 The page reads a token-free status route on the same origin every five seconds while visible, pauses while the tab is hidden, keeps the last good reading with a stale note when a refresh fails, and never sends a token or cookie to the page. Refresh refreshes the status reading; Reload also refreshes the listener configuration. The structured log lines remain the fallback when no browser is open.
 
-The same status reading drives the compact indicator beneath the chat composer. It labels the portal as loading, active, partly active, unavailable, not configured, status unavailable or restarting, includes listener counts, and does not claim the portal is active unless a listener is actually listening. It is non-interactive: it never opens Settings and never changes anything. The page and the indicator share one five-second poll, so having both visible does not double the requests; the poll pauses while the tab is hidden or neither surface is rendered.
+The same status reading drives the compact indicator beneath the chat composer. Collapsed, it shows only a status light and a bold label: loading, active, partly active, unavailable, not configured, status unavailable or restarting. It does not claim the portal is active unless a listener is actually listening. Click the line, or focus it and press Enter or Space, to open a floating popup anchored above the line and rendered over the page; activate it again, press Escape, or click or press outside the popup to close it. The popup shows the listener count and each listener's address, port and state. When no reading has succeeded yet, or while the portal is restarting, the popup says the listener details are not available yet; a failed refresh keeps the last good reading visible and says it is stale. Opening or closing the popup makes no request of its own: it reads the same shared snapshot, never opens Settings or navigates anywhere, and never changes the configuration. The page and the indicator share one five-second poll, so having both visible does not double the requests; the poll pauses while the tab is hidden or neither surface is rendered.
 
 ### For a phone
 
