@@ -234,7 +234,7 @@ None. The Phase 6 decisions D-023 to D-028 were answered by the owner on 2026-12
 
 **Decided by**: the user, 2026-12-15.
 
-**Status**: decided; Phase 6 merged in pull request #8 on 2026-12-15 and `0.4.0` is prepared in the README, architecture, security guide and release checklist. A follow-up pull request fixes the Compatibility workflow's pnpm install and retires the phase. No agent cuts, tags, merges or publishes. The owner cuts and publishes `0.4.0` from `main` after the follow-up merges.
+**Status**: decided; released as `0.4.0` on 2026-12-20. Phase 6 merged in pull request #8 on 2026-12-15, the Compatibility follow-up merged in pull request #9, and the Phase 7 composer status work merged in pull request #11 as `46456a5`. The owner cut `d94e235` (`Release 0.4.0`, tag `v0.4.0`) and published to npm. `latest` points at `0.4.0`, the fresh disposable-profile install passed, and the GitHub Release exists. No agent cut, tagged, merged or published.
 
 ### D-021. How should the plugin support DSH 0.2.3 and 0.3.x?
 

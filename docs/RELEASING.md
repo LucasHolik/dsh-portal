@@ -28,7 +28,7 @@ The package is still `0.x`, so the usual semver promises are reduced on purpose:
 
 Versions are immutable once published. Never publish the same version twice, never move or delete a pushed tag, and never edit `package.json` by hand during a release. The helper performs the bump.
 
-The owner cut `0.3.0` as the first public release of the package. It was a minor release because it added support for the DSH 0.2.3 and 0.3.x line, moved the panel to `settings.section`, and gave the package its first published install path. The next release is `0.4.0`, a minor release for listener editing, the configuration route and the chat presence indicator (D-028). The owner cuts it from `main` after the Phase 6 follow-up pull request merges and after the visual check of the Settings form and indicator.
+The owner cut `0.3.0` as the first public release of the package. It was a minor release because it added support for the DSH 0.2.3 and 0.3.x line, moved the panel to `settings.section`, and gave the package its first published install path. The owner published `0.4.0` on 2026-12-20, a minor release for listener editing, the configuration route and the composer presence popup (D-028).
 
 ## Run the helper
 
@@ -95,12 +95,12 @@ npm view @lucasholik/dsh-portal versions --json
 
 `version` and the `latest` dist-tag should both name the new version, `engines.dsh` should show the declared range, and `versions` should list the release once. Open the package page on npm and check the description, README, license and repository link.
 
-Then prove a fresh install from the registry in a disposable profile. Never point `DSH_HOME` at your live profile for this check:
+Then prove a fresh install from the registry in a disposable profile. Never point `DSH_HOME` at your live profile for this check. Name the exact version just published: pnpm's minimum release age can make an unversioned install select the previous release immediately after publication, while naming the exact version proves the release you just published. A plain unversioned install selects the new release once pnpm's age window has passed. If `dsh` is not on `PATH`, use the executable bundled with the Desktop app as described in the README.
 
 ```sh
 export DSH_HOME=/tmp/dsh-portal-release-check
 dsh --profile releasecheck --from-default-profile web --dump-config > /dev/null
-dsh plugin --profile releasecheck add @lucasholik/dsh-portal
+dsh plugin --profile releasecheck add @lucasholik/dsh-portal@0.4.0
 dsh --profile releasecheck --dump-config
 rm -rf "$DSH_HOME"
 ```
